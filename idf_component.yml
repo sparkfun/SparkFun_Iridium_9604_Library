@@ -1,0 +1,69 @@
+version: "1.0.0"
+description: "SparkFun Iridium 9604: UART driver for the Iridium 9604 hybrid LTE-M cellular + Iridium satellite (SBD) + GNSS module"
+url: "https://github.com/sparkfun/SparkFun_Iridium_9604_Library"
+repository: "https://github.com/sparkfun/SparkFun_Iridium_9604_Library.git"
+issues: "https://github.com/sparkfun/SparkFun_Iridium_9604_Library/issues"
+license: "MIT"
+maintainers:
+  - "SparkFun Electronics <techsupport@sparkfun.com>"
+tags:
+  - iridium
+  - satellite
+  - sbd
+  - lte-m
+  - cellular
+  - gnss
+  - nmea
+  - sparkfun
+dependencies:
+  # The split esp_driver_* components need ESP-IDF v5.3 or later
+  idf: ">=5.3"
+files:
+  exclude:
+    - "examples/**/*"  # Arduino examples. The ESP-IDF examples are in idf_examples
+    - "img/**/*"
+    - "docs/**/*"     # Doxygen configuration and output
+    - "AGENTS/**/*"
+    - ".github/**/*"
+    - "**/build/**/*"  # Local example builds
+    - "**/sdkconfig"
+    - "**/sdkconfig.old"
+examples:
+  - path: idf_examples/Example1_GNSS_RMC
+  - path: idf_examples/Example2_Identification
+  - path: idf_examples/Example3_NetworkInfo
+  - path: idf_examples/Example4_RegisterOperator
+  - path: idf_examples/Example5_ReceiveSMS
+  - path: idf_examples/Example6_SendSMS
+  - path: idf_examples/Example7_ConfigurePacketSwitchedData
+  - path: idf_examples/Example8_Ping
+  - path: idf_examples/Example9_ThingSpeak
+  - path: idf_examples/Example10_SocketPingPong
+  - path: idf_examples/Example10_SocketPingPong_BinaryTCP
+  - path: idf_examples/Example10_SocketPingPong_MultipleTCP
+  - path: idf_examples/Example10_SocketPingPong_MultipleUDP
+  - path: idf_examples/Example11_Clock
+  - path: idf_examples/Example12_AssistNowOnline
+  - path: idf_examples/Example13_SetClockWithNTP
+  - path: idf_examples/Example14_AssistNowOffline
+  - path: idf_examples/Example15_GNSS_NTRIP_Caster_With_Callbacks
+  - path: idf_examples/Example16_GNSS_NTRIP_Caster__Polling
+  - path: idf_examples/Example17_ThingSpeak_MQTT
+  - path: idf_examples/NMEA_Example1_Callback_RMC
+  - path: idf_examples/NMEA_Example2_Callback_RMC_and_GLL
+  - path: idf_examples/NMEA_Example3_Callback_GSV
+  - path: idf_examples/NMEA_Example4_Callback_All_Messages
+  - path: idf_examples/NMEA_Example5_Polling_GGA_and_ZDA
+  - path: idf_examples/Satellite_Example1_GetIMEI
+  - path: idf_examples/Satellite_Example2_CheckSignalQuality
+  - path: idf_examples/Satellite_Example3_GetTime
+  - path: idf_examples/Satellite_Example4_BasicSend
+  - path: idf_examples/Satellite_Example5_Sleep
+  - path: idf_examples/Satellite_Example6_SendReceive
+  - path: idf_examples/Satellite_Example7_Ring
+  - path: idf_examples/Satellite_Example8_Beacon
+  - path: idf_examples/Satellite_Example9_PassThru
+  - path: idf_examples/Satellite_Example10_LoopBack
+  - path: idf_examples/Satellite_Example11_AutoRegistration
+  - path: idf_examples/Satellite_Example12_SVBeamCoordinates
+  - path: idf_examples/Satellite_Example13_RFScan

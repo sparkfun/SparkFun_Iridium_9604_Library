@@ -1,0 +1,116 @@
+/*
+ * @date 2026
+ * @copyright Copyright (c) 2026, SparkFun Electronics Inc. This project is released under the MIT License.
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * Satellite SV and Beam Coordinates
+ * By: Claude, directed by Paul Clark @ SparkFun Electronics
+ *
+ * This example demonstrates the "SV and beam coordinates" indicator: +CIEV:3
+ *
+ * When enabled (AT+CIER), the module reports the ID and coordinates of each Iridium satellite (SV)
+ * and spot beam it receives a Ring channel burst from. A given beam sends "SV" and "beam landing"
+ * coordinates on alternate bursts. The coordinates are in 1km units. New for the Iridium 9604.
+ *
+ * Feel like supporting open source hardware?
+ * Buy a board from SparkFun!
+ *
+ * Hardware Connections:
+ * Connect the Iridium 9604 to your board's hardware serial port (Serial1). Change moduleSerial if required
+ * Open the serial monitor at 115200 baud to see the output
+ */
+
+#include <SparkFun_Iridium_9604.h> //Click here to get the library: http://librarymanager/All#SparkFun_Iridium_9604
+
+// Connect to the Iridium 9604 using hardware Serial1
+#define moduleSerial Serial1
+
+// Create a SFE_IRIDIUM_9604 object to use throughout the sketch
+// Usually we would tell the library which GPIO pin to use to control the module power (see below),
+// but we can start the module without a power pin. It just means we need to manually
+// turn the power on if required! ;-D
+SFE_IRIDIUM_9604 myModule;
+
+// Create a SFE_IRIDIUM_9604 object to use throughout the sketch
+// We need to tell the library what GPIO pin is connected to the module's PWR_ON pin.
+// Change the pin number if required.
+//SFE_IRIDIUM_9604 myModule(34);
+
+// Called when a +CIEV:3 URC arrives
+void svBeamCoordinates(IRIDIUM_9604_sv_beam_coords_t coords)
+{
+  // The radius tells us whether these are the SV or beam landing coordinates:
+  // beam landing coordinates have a radius close to the Earth's surface (6378km);
+  // SV coordinates have a radius approximately 781km higher.
+  double radius = sqrt(((double)coords.x * coords.x) + ((double)coords.y * coords.y) + ((double)coords.z * coords.z));
+
+  Serial.print(F("SV: "));
+  Serial.print(coords.svId);
+  Serial.print(F("  Beam: "));
+  Serial.print(coords.beamId);
+  Serial.print(coords.svBm == 1 ? F("  SV coordinates: ") : F("  Beam centre coordinates: "));
+  Serial.print(coords.x);
+  Serial.print(F(", "));
+  Serial.print(coords.y);
+  Serial.print(F(", "));
+  Serial.print(coords.z);
+  Serial.print(F(" (km)  Radius: "));
+  Serial.print(radius, 0);
+  Serial.println(F(" (km)"));
+}
+
+void setup()
+{
+  Serial.begin(115200); // Start the serial console
+
+  // Wait for user to press key to begin
+  Serial.println(F("Iridium 9604 Example"));
+  Serial.println(F("Press any key to begin"));
+
+  while (!Serial.available()) // Wait for the user to press a key (send any serial character)
+    ;
+  while (Serial.available()) // Empty the serial RX buffer
+    Serial.read();
+
+  //myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on Serial
+
+  // Initialize the Iridium 9604
+  if (myModule.begin(moduleSerial, 115200))
+  {
+    Serial.println(F("Iridium 9604 connected!"));
+  }
+  else
+  {
+    Serial.println(F("Unable to communicate with the Iridium 9604."));
+    Serial.println(F("Manually power-on the Iridium 9604 and try again."));
+    while (1)
+      ; // Loop forever on fail
+  }
+
+  // The Iridium 9604 supports LTE-M cellular and Iridium satellite - but only one at a time.
+  // This example needs the satellite RAT. setRAT does nothing if satellite is already selected.
+  // (If the RAT does need to be changed, setRAT reboots the module - which takes a few seconds.)
+  Serial.println(F("Selecting the satellite RAT..."));
+  if (myModule.setRAT(IRIDIUM_9604_RAT_SATELLITE) != IRIDIUM_9604_SUCCESS)
+  {
+    Serial.println(F("Unable to select the satellite radio access technology! Freezing..."));
+    while (1)
+      ; // Do nothing more
+  }
+
+  // Register the callback for the +CIEV:3 URCs
+  myModule.setSatelliteSVBeamCallback(&svBeamCoordinates);
+
+  // Enable indicator event reporting: SV and beam coordinates only
+  if (myModule.setIndicatorEventReporting(IRIDIUM_9604_CIER_MODE_ENABLE, false, false, true) != IRIDIUM_9604_SUCCESS)
+    Serial.println(F("setIndicatorEventReporting failed!"));
+
+  Serial.println(F("Waiting for SV and beam coordinates..."));
+}
+
+void loop()
+{
+  myModule.bufferedPoll(); // Process the +CIEV URCs
+  delay(10);
+}

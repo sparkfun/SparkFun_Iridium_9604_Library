@@ -1,0 +1,47 @@
+menu "Example Configuration"
+
+    config EXAMPLE_UART_PORT_NUM
+        int "UART port number"
+        range 1 2
+        default 1
+        help
+            The UART connected to the Iridium 9604. (UART0 is usually the console.)
+
+    config EXAMPLE_UART_BAUD_RATE
+        int "UART baud rate"
+        default 115200
+        help
+            The baud rate used to talk to the Iridium 9604. The 9604 defaults to 115200 baud.
+            The library autobauds: if the module does not respond at this rate, it tries the
+            other supported rates and then changes the module to this rate.
+
+    config EXAMPLE_UART_TX_GPIO
+        int "UART TX GPIO (connect to the 9604 RXD)"
+        range 0 63
+        default 17
+
+    config EXAMPLE_UART_RX_GPIO
+        int "UART RX GPIO (connect to the 9604 TXD)"
+        range 0 63
+        default 16
+
+    config EXAMPLE_UART_RTS_GPIO
+        int "UART RTS GPIO (connect to the 9604 RTS). -1 = not used"
+        range -1 63
+        default -1
+        help
+            Set both RTS and CTS to enable hardware flow control.
+
+    config EXAMPLE_UART_CTS_GPIO
+        int "UART CTS GPIO (connect to the 9604 CTS). -1 = not used"
+        range -1 63
+        default -1
+
+    config EXAMPLE_PWR_ON_GPIO
+        int "PWR_ON GPIO (connect to the 9604 PWR_ON). -1 = not connected"
+        range -1 63
+        default -1
+        help
+            The GPIO which controls the module PWR_ON pin. -1 if not connected - power the module on manually.
+
+endmenu

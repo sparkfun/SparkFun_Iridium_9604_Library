@@ -18,10 +18,11 @@ jobs:
         board:
           # ATmega2560
           # https://github.com/arduino/ArduinoCore-avr/blob/master/boards.txt
-          - fqbn: arduino:avr:mega
-            platforms: |
-              - name: arduino:avr
-                source-url: https://downloads.arduino.cc/packages/package_index.json
+          # Sadly, the standard UNO / MEGA boards do not include the <vector> library
+          #- fqbn: arduino:avr:mega
+          #  platforms: |
+          #    - name: arduino:avr
+          #      source-url: https://downloads.arduino.cc/packages/package_index.json
 
           # ESP32
           # https://github.com/espressif/arduino-esp32/blob/master/boards.txt
@@ -101,7 +102,9 @@ jobs:
           libraries: |
             - source-path: ./
           sketch-paths: |
-            - examples/SARA-R5_Example10_SocketPingPong
+            - examples/Example10_SocketPingPong
+            - examples/NMEA_Example4_Callback_All_Messages
+            - examples/Satellite_Example6_SendReceive
           enable-warnings-report: true
           enable-deltas-report: true
           # verbose: true

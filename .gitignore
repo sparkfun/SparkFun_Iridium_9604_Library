@@ -73,3 +73,6 @@ idf_examples/**/dependencies.lock
 
 # ESP-IDF dist files
 dist/*
+
+# Doxygen output (built locally)
+docs/html/
