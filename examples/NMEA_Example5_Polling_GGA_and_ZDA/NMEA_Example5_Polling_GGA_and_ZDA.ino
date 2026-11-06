@@ -30,7 +30,17 @@
 using namespace SparkFun_Iridium_9604;
 
 // Connect to the Iridium 9604 using hardware Serial1
-#define moduleSerial Serial1
+#if defined(ARDUINO_ARCH_STM32) && !defined(HAVE_HWSERIAL1)
+  // STM32duino only creates the generic 'Serial' by default. Create a serial port on USART1 (default pins for your board)
+  #if defined(STM32_CORE_VERSION_MAJOR) && (STM32_CORE_VERSION_MAJOR >= 3)
+    Uart moduleSerialPort(USART1);           // STM32duino v3: Uart
+  #else
+    HardwareSerial moduleSerialPort(USART1); // STM32duino v2: HardwareSerial
+  #endif
+  #define moduleSerial moduleSerialPort
+#else
+  #define moduleSerial Serial1
+#endif
 
 // Create a SFE_IRIDIUM_9604 object to use throughout the sketch
 // Usually we would tell the library which GPIO pin to use to control the module power (see below),

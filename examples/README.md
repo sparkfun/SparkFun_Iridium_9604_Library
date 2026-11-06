@@ -1,6 +1,6 @@
 # SparkFun Iridium 9604: Arduino Examples
 
-Open these from the Arduino IDE: File \ Examples \ SparkFun Iridium 9604. The examples connect to the Iridium 9604 using `Serial1` (change `#define moduleSerial Serial1` if required) and print to `Serial` at 115200 baud. SoftwareSerial is not supported. Most wait for a key press before they start. The interactive examples read text from the Serial Monitor: set the line ending to Newline.
+Open these from the Arduino IDE: File \ Examples \ SparkFun Iridium 9604. The examples connect to the Iridium 9604 using `Serial1` (change `#define moduleSerial Serial1` if required). On STM32 boards, where the STM32duino core only creates the generic `Serial` by default, the examples create a serial port on USART1 (using your board's default USART1 pins) instead and print to `Serial` at 115200 baud. SoftwareSerial is not supported. Most wait for a key press before they start. The interactive examples read text from the Serial Monitor: set the line ending to Newline.
 
 The ESP-IDF versions of these examples are in [idf_examples](../idf_examples).
 
