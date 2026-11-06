@@ -111,7 +111,8 @@ jobs:
             - examples/NMEA_Example4_Callback_All_Messages
             - examples/Satellite_Example6_SendReceive
           enable-warnings-report: true
-          enable-deltas-report: true
+          # Set enable-deltas-report to true to see the change in memory usage from the previous commit
+          enable-deltas-report: false
           # verbose: true
 
     # outputs:
