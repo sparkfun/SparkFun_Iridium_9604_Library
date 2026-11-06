@@ -1,6 +1,15 @@
 # Agents
 AGENTS
 
+# Dockerfile
+Arduino.Dockerfile
+Arduino_compile_example.bat
+Arduino_run_terminal.bat
+IDF.Dockerfile
+IDF_compile_example.bat
+IDF_run_terminal.bat
+Flasher.bat
+
 # Visual Studio Code files
 .vscode
 
