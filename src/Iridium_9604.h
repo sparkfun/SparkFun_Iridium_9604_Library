@@ -431,6 +431,9 @@ public:
   /**
    * @brief Reset the module (AT+CFUN=16) and wait for it to restart. Bounded by IRIDIUM_9604_RESET_TIMEOUT.
    *
+   * The module is set to minimum functionality (AT+CFUN=0) first: in the satellite RAT, the 9604 refuses AT+CFUN=16
+   * ("+CME ERROR: operation not supported") unless it is in minimum functionality. init() is called after the reset.
+   *
    * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
    */
   IRIDIUM_9604_error_t reset(void);
@@ -2045,10 +2048,24 @@ public:
   /**
    * @brief Clear the mobile originated and/or mobile terminated SBD buffers (AT+SBDD).
    *
+   * The buffer flags are checked first (AT+SBDSX): +SBDD is only sent if a buffer needs clearing.
+   * On the 9604 firmware 07.01, +SBDD returns "+CME ERROR: unknown". The only other way to clear the buffers is
+   * to reboot the module. If enableSBDClearByReset() has been called, clearSBDBuffers reboots the module (reset())
+   * when +SBDD fails, then checks that the buffer(s) are empty.
+   *
    * @param buffers Which buffer(s) to clear.
    * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
    */
   IRIDIUM_9604_error_t clearSBDBuffers(IRIDIUM_9604_sbd_clear_t buffers = IRIDIUM_9604_SBD_CLEAR_MO);
+  /**
+   * @brief Allow clearSBDBuffers() to reboot the module if +SBDD fails.
+   *
+   * Rebooting takes several seconds and resets the settings which are not saved in NVM (see reset()).
+   * The examples which receive messages enable this, so they can empty the MO buffer before a mailbox check.
+   *
+   * @param enable true to allow the reboot.
+   */
+  void enableSBDClearByReset(bool enable = true) { _sbdClearByReset = enable; }
 
   // +SBDDET: detach. error (if not nullptr) returns the <error> code: 0 or negative - see getSBDErrorString
   /**
@@ -2346,6 +2363,7 @@ protected:
   sfe_ip_address_t _lastLocalIP; ///< The local IP address from the most recent +UUSOLI URC.
   uint8_t _maxInitTries; ///< The maximum number of initialization attempts.
   bool _autoTimeZoneForBegin = true; ///< Enable the automatic time zone update during begin().
+  bool _sbdClearByReset = false; ///< Allow clearSBDBuffers() to reboot the module if +SBDD fails.
   static const size_t _lastErrorTextSize = 64; ///< The size of _lastErrorText.
   char _lastErrorText[_lastErrorTextSize] = {0}; ///< The \<err\> from the most recent +CME ERROR / +CMS ERROR response.
   size_t _lastErrorTextLength = 0; ///< The number of characters in _lastErrorText.
@@ -2571,6 +2589,13 @@ protected:
    */
   IRIDIUM_9604_error_t autobaud(unsigned long desiredBaud);
 
+  /**
+   * @brief Send AT+SBDD\<buffers\> and check the result. Called by clearSBDBuffers().
+   *
+   * @param buffers Which buffer(s) to clear.
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t sendSBDClear(IRIDIUM_9604_sbd_clear_t buffers);
   /**
    * @brief Reset the +CME ERROR / +CMS ERROR matching and clear _lastErrorText. Called before each command.
    */

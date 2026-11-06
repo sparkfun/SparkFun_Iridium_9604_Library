@@ -116,6 +116,9 @@ void setup()
       ; // Do nothing more
   }
 
+  // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
+  myModule.enableSBDClearByReset();
+
   // If desired, you can set the SBD session timeout (in seconds) to prevent unhelpful errors.
   // The default is 0 (no timeout). The library's own AT timeout for the session is 5 minutes - see setSBDATTimeout
   //myModule.setSBDSessionTimeout(120);
@@ -169,6 +172,11 @@ void loop()
       Serial.print(F("Messages remaining to be retrieved: "));
       Serial.println(myModule.getWaitingMessageCount());
     }
+
+    // If the session failed, keep the MO message: the next attempt writes it again anyway.
+    // (On the 9604 firmware 07.01, clearing the MO buffer reboots the module - see enableSBDClearByReset)
+    if (err != IRIDIUM_9604_SUCCESS)
+      return;
 
     // Clear the Mobile Originated message buffer to avoid re-sending the message during subsequent loops
     Serial.println(F("Clearing the MO buffer."));

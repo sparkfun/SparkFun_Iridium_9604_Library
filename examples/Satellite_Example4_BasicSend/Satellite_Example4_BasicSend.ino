@@ -109,6 +109,11 @@ void setup()
       ; // Do nothing more
   }
 
+  // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
+  myModule.enableSBDClearByReset();
+
+  myModule.setAllNMEAoutput(0, IRIDIUM_9604_NMEA_OUTPUT_DISABLED); //Disable all NMEA URCs - to avoid debug noise during the message send
+
   // Example: Print the firmware revision
   Serial.print(F("Firmware Version is "));
   Serial.println(myModule.getFirmwareVersion());

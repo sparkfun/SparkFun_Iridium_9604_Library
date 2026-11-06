@@ -87,6 +87,7 @@ begin	KEYWORD2
 bufferedPoll	KEYWORD2
 checkCallbacks	KEYWORD2
 clearSBDBuffers	KEYWORD2
+enableSBDClearByReset	KEYWORD2
 clock	KEYWORD2
 configSecurityProfile	KEYWORD2
 configSecurityProfileString	KEYWORD2

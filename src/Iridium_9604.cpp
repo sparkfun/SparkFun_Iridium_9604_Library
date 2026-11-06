@@ -603,6 +603,11 @@ IRIDIUM_9604_error_t DevIridium9604::reset(void)
 {
   IRIDIUM_9604_error_t err;
 
+  // In the satellite RAT, the 9604 only accepts AT+CFUN=16 from minimum functionality (AT+CFUN=0)
+  err = functionality(MINIMUM_FUNCTIONALITY);
+  if ((err != IRIDIUM_9604_ERROR_SUCCESS) && (_printDebug == true))
+    debugPrintln("reset: could not set minimum functionality. Trying the reset anyway");
+
   err = functionality(SILENT_RESET_WITH_SIM);
   if (err == IRIDIUM_9604_ERROR_SUCCESS)
   {

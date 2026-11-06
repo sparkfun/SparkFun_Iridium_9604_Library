@@ -224,6 +224,9 @@ extern "C" void app_main(void)
     beginModule(myModule);
     selectRAT(myModule, IRIDIUM_9604_RAT_SATELLITE);
 
+    // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
+    myModule.enableSBDClearByReset();
+
     waitForSignal();
     printf("Network is %savailable!\n", myModule.isSatelliteServiceAvailable() != 1 ? "NOT " : "");
 

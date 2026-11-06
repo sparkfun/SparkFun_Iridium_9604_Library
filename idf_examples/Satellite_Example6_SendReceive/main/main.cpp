@@ -226,6 +226,9 @@ extern "C" void app_main(void)
     beginModule(myModule);
     selectRAT(myModule, IRIDIUM_9604_RAT_SATELLITE);
 
+    // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
+    myModule.enableSBDClearByReset();
+
     waitForSignal();
 
     bool messageSent = false;
@@ -256,6 +259,11 @@ extern "C" void app_main(void)
             printHexAndText(buffer, bufferSize);
             printf("Messages remaining to be retrieved: %d\n", myModule.getWaitingMessageCount());
         }
+
+        // If the session failed, keep the MO message: the next attempt writes it again anyway.
+        // (On the 9604 firmware 07.01, clearing the MO buffer reboots the module - see enableSBDClearByReset)
+        if (err != IRIDIUM_9604_SUCCESS)
+            continue;
 
         // Clear the Mobile Originated message buffer to avoid re-sending the message during subsequent loops
         printf("Clearing the MO buffer.\n");

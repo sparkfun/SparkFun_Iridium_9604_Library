@@ -102,6 +102,9 @@ void setup()
       ; // Do nothing more
   }
 
+  // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
+  myModule.enableSBDClearByReset();
+
   inputString.reserve(200); // reserve 200 bytes for the inputString
 
   Serial.println(F("Enter the message you would like to send, and press Enter:"));

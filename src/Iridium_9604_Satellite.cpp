@@ -448,7 +448,45 @@ void DevIridium9604::setSBDAutoRegistrationCallback(void (*autoRegistrationCallb
 // +SBDD - Clear SBD Message Buffer(s)
 // ===========================================================================================
 
+// Do the buffer(s) need clearing? Check the flags with +SBDSX. If +SBDSX fails, assume they do
+static bool sbdClearNeeded(const IRIDIUM_9604_sbd_status_t &status, IRIDIUM_9604_sbd_clear_t buffers)
+{
+  bool mo = (buffers != IRIDIUM_9604_SBD_CLEAR_MT) && (status.moFlag != 0);
+  bool mt = (buffers != IRIDIUM_9604_SBD_CLEAR_MO) && (status.mtFlag != 0);
+  return (mo || mt);
+}
+
 IRIDIUM_9604_error_t DevIridium9604::clearSBDBuffers(IRIDIUM_9604_sbd_clear_t buffers)
+{
+  IRIDIUM_9604_sbd_status_t status;
+
+  // Check the buffer flags first. Don't send +SBDD if the buffer(s) are already empty
+  if ((getSBDStatusExtended(&status) == IRIDIUM_9604_ERROR_SUCCESS) && (!sbdClearNeeded(status, buffers)))
+  {
+    if (_printDebug == true)
+      debugPrintln("clearSBDBuffers: the buffer(s) are already empty");
+    return IRIDIUM_9604_ERROR_SUCCESS;
+  }
+
+  IRIDIUM_9604_error_t err = sendSBDClear(buffers);
+  if ((err == IRIDIUM_9604_ERROR_SUCCESS) || (!_sbdClearByReset))
+    return err;
+
+  // +SBDD failed (it does on the 9604 firmware 07.01). Reboot the module to clear the buffers
+  if (_printDebug == true)
+    debugPrintln("clearSBDBuffers: +SBDD failed. Rebooting the module to clear the buffers");
+  err = reset();
+  if (err != IRIDIUM_9604_ERROR_SUCCESS)
+    return err;
+
+  // Check that the buffer(s) are now empty
+  err = getSBDStatusExtended(&status);
+  if ((err == IRIDIUM_9604_ERROR_SUCCESS) && sbdClearNeeded(status, buffers))
+    err = IRIDIUM_9604_ERROR_ERROR;
+  return err;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::sendSBDClear(IRIDIUM_9604_sbd_clear_t buffers)
 {
   IRIDIUM_9604_error_t err;
   char *command;
