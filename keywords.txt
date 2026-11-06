@@ -184,6 +184,8 @@ performPDPaction	KEYWORD2
 ping	KEYWORD2
 poll	KEYWORD2
 pollNMEA	KEYWORD2
+setClockFromGNSS	KEYWORD2
+setGNSSTimeZone	KEYWORD2
 processNMEA	KEYWORD2
 querySocketLastError	KEYWORD2
 querySocketOutUnackData	KEYWORD2

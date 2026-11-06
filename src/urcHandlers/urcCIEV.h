@@ -38,6 +38,8 @@ namespace SparkFun_Iridium_9604
     typedef void (*serviceCallback_t)(bool); ///< Callback 1: service availability.
     typedef void (*svBeamCallback_t)(IRIDIUM_9604_sv_beam_coords_t); ///< Callback 2: SV and beam coordinates.
 
+    static const int ciev9604Offset = 50; ///< The 9604 reports indicator 0 as 50, 1 as 51 etc.
+
     urcCIEV(void) { addURC(IRIDIUM_9604_SAT_INDICATOR_EVENT_URC); }
 
     bool process(urcHandlerInterface &device, const char *params)
@@ -46,6 +48,11 @@ namespace SparkFun_Iridium_9604
       int scanNum = sscanf(params, "%d,%d", &indicator, &value);
       if (scanNum != 2)
         return false;
+
+      // The manual documents indicators 0, 1, 2 and 3. But the 9604 (network stack version 03.00.10) reports
+      // +CIEV:50,<rssi> and +CIEV:51,<value>. Accept both: 5x is treated as x
+      if ((indicator >= ciev9604Offset) && (indicator <= (ciev9604Offset + IRIDIUM_9604_CIEV_SV_BEAM_COORDINATES)))
+        indicator -= ciev9604Offset;
 
       if (indicator == IRIDIUM_9604_CIEV_SIGNAL_QUALITY)
       {

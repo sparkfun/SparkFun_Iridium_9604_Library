@@ -3,7 +3,7 @@
 ESP-IDF version of the Arduino example [Satellite_Example3_GetTime.ino](../../examples/Satellite_Example3_GetTime/Satellite_Example3_GetTime.ino).
 
 The Iridium 9604 does not support AT-MSSTM. This example reads the time from the GNSS (NMEA ZDA) instead,
-and prints the module clock (AT+CCLK).
+sets the module clock from the GNSS (AT+UGTMR) and prints it (AT+CCLK).
 Based on the SparkFun IridiumSBD I2C Arduino Library example Example4_GetTime.
 
 ## Hardware

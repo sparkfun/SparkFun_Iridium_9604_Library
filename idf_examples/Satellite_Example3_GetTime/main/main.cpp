@@ -10,7 +10,7 @@
  * ESP-IDF version of the Arduino example Satellite_Example3_GetTime.ino
  *
  * The Iridium 9604 does not support AT-MSSTM. This example reads the time from the GNSS (NMEA ZDA) instead,
- * and prints the module clock (AT+CCLK).
+ * sets the module clock from the GNSS (AT+UGTMR) and prints it (AT+CCLK).
  * Based on the SparkFun IridiumSBD I2C Arduino Library example Example4_GetTime.
  *
  * Feel like supporting open source hardware?
@@ -203,7 +203,7 @@ static SFE_IRIDIUM_9604 myModule(CONFIG_EXAMPLE_PWR_ON_GPIO);
 
 // The SparkFun IridiumSBD library's GetTime example uses AT-MSSTM (Iridium system time).
 // The Iridium 9604 does not support -MSSTM. Instead, this example reads the time from the GNSS
-// using the NMEA ZDA message, and also prints the module clock (AT+CCLK).
+// using the NMEA ZDA message. It also sets the module clock from the GNSS (AT+UGTMR) and prints it (AT+CCLK).
 
 extern "C" void app_main(void)
 {
@@ -224,6 +224,8 @@ extern "C" void app_main(void)
     if (myModule.setNMEAoutput("ZDA", 1, IRIDIUM_9604_NMEA_OUTPUT_MEMORY) != IRIDIUM_9604_SUCCESS)
         printf("setNMEAoutput failed!\n");
 
+    bool clockSet = false; // Set the module clock from the GNSS once the GNSS time is valid
+
     while (true)
     {
         if (myModule.getNMEA("ZDA")) // Poll the ZDA message
@@ -237,6 +239,18 @@ extern "C" void app_main(void)
                        myModule.getNmeaMessageField(msg, "month").c_str(),
                        myModule.getNmeaMessageField(msg, "day").c_str(),
                        time[0], time[1], time[2], time[3], time[4], time[5]);
+
+                if (!clockSet)
+                {
+                    // In the satellite RAT, nothing else sets the module clock. Set it from the GNSS UTC time (AT+UGTMR)
+                    if (myModule.setClockFromGNSS() == IRIDIUM_9604_SUCCESS)
+                    {
+                        printf("Module clock set from the GNSS\n");
+                        clockSet = true;
+                    }
+                    else
+                        printf("setClockFromGNSS failed!\n");
+                }
             }
             else
                 printf("The GNSS time is not yet valid\n");

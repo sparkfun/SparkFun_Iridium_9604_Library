@@ -271,58 +271,158 @@ IRIDIUM_9604_error_t DevIridium9604::getNMEAoutput(const char *msgId, uint8_t *r
 
 IRIDIUM_9604_error_t DevIridium9604::pollNMEA(void)
 {
-  IRIDIUM_9604_error_t err;
-  char *command;
-  char *response;
-  const int responseSize = 2048; // The buffer could hold many messages
-
-  command = iridium_calloc_char(strlen(IRIDIUM_9604_GNSS_NMEA) + 2);
-  if (command == nullptr)
-    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
-  sprintf(command, "%s?", IRIDIUM_9604_GNSS_NMEA);
-
-  response = iridium_calloc_char(responseSize);
-  if (response == nullptr)
-  {
-    free(command);
-    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
-  }
-
-  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, response, IRIDIUM_9604_10_SEC_TIMEOUT, responseSize - 1);
-
+  // AT+UGNMEA? outputs every message stored in the module's NMEA buffer, then empties the buffer.
+  // The buffer is circular and can hold many messages - far more than will fit in a response buffer.
+  // So, process each +UGNMEA line as it arrives. That way there is no limit, and the newest messages are always processed.
   // Response format:
   // +UGNMEA: "$GPGSV,1,1,03,12,,,42,24,,,47,32,,,37,5*66"
   // +UGNMEA: "$GPRMC,083559.00,A,4717.11437,N,00833.91522,E,0.004,77.52,091202,,,A,V*57"
   // OK
-  if (err == IRIDIUM_9604_ERROR_SUCCESS)
+  IRIDIUM_9604_error_t err = IRIDIUM_9604_ERROR_NO_RESPONSE;
+  char command[16];
+  const int lineSize = 128; // An NMEA message is at most 82 characters, plus the +UGNMEA: prefix and quotes
+  char *line;
+  int lineLen = 0;
+  bool passThrough = false; // true if the current line is too long for line: it is not +UGNMEA. Copy it to the backlog
+  bool done = false;
+  unsigned int charsRead = 0;
+  int numProcessed = 0;
+  const char prefix[] = "+UGNMEA:";
+
+  line = iridium_calloc_char(lineSize);
+  if (line == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+
+  snprintf(command, sizeof(command), "%s?", IRIDIUM_9604_GNSS_NMEA);
+
+  if (_printDebug == true)
   {
-    char *searchPtr = response;
-    int numProcessed = 0;
-    while ((searchPtr = strstr(searchPtr, "+UGNMEA:")) != nullptr)
-    {
-      searchPtr += strlen("+UGNMEA:");
-      char *start = strchr(searchPtr, '$');
-      char *lineEnd = strchr(searchPtr, '\n');
-      if ((start == nullptr) || ((lineEnd != nullptr) && (start > lineEnd)))
-        continue; // No NMEA message on this line
-      char *end = start;
-      while ((*end != '\"') && (*end != '\r') && (*end != '\n') && (*end != 0))
-        end++;
-      if (processNMEA(start, (size_t)(end - start)))
-        numProcessed++;
-      searchPtr = end;
-    }
-    if (_printDebug == true)
-    {
-      debugPrint("pollNMEA: number of NMEA messages processed: ");
-      debugPrintln(numProcessed);
-    }
-    checkCallbacks(); // Call any callbacks which are waiting
+    debugPrint("pollNMEA: Command: ");
+    debugPrintln(command);
   }
 
-  free(command);
-  free(response);
+  extendedErrorReset();
+  sendCommand(command, true);
+  unsigned long timeIn = sfe_millis();
+
+  // Time out if nothing arrives for IRIDIUM_9604_10_SEC_TIMEOUT
+  while ((!done) && ((sfe_millis() - timeIn) < IRIDIUM_9604_10_SEC_TIMEOUT))
+  {
+    if (hwAvailable() <= 0) // hwAvailable can return -1 if the serial port is nullptr
+    {
+      sfe_yield();
+      continue;
+    }
+
+    char c = readChar();
+    charsRead++;
+    timeIn = sfe_millis();
+
+    if (extendedErrorCheck(c)) // +CME ERROR: <err>
+    {
+      err = IRIDIUM_9604_ERROR_ERROR;
+      done = true;
+      continue;
+    }
+
+    if ((c != '\r') && (c != '\n'))
+    {
+      if (passThrough)
+        addToBacklog(c);
+      else if (lineLen < (lineSize - 1))
+        line[lineLen++] = c;
+      else // The line is too long to be +UGNMEA. Copy it to the backlog
+      {
+        for (int i = 0; i < lineLen; i++)
+          addToBacklog(line[i]);
+        addToBacklog(c);
+        passThrough = true;
+      }
+      continue;
+    }
+
+    // End of line
+    if (passThrough)
+    {
+      addToBacklog('\r');
+      addToBacklog('\n');
+    }
+    else if (lineLen > 0)
+    {
+      line[lineLen] = 0;
+      if (strcmp(line, "OK") == 0)
+      {
+        err = IRIDIUM_9604_ERROR_SUCCESS;
+        done = true;
+      }
+      else if (strcmp(line, "ERROR") == 0)
+      {
+        err = IRIDIUM_9604_ERROR_ERROR;
+        done = true;
+      }
+      else if (strncmp(line, prefix, sizeof(prefix) - 1) == 0)
+      {
+        char *start = strchr(line, '$');
+        if (start != nullptr)
+        {
+          char *end = start;
+          while ((*end != '\"') && (*end != 0))
+            end++;
+          if (processNMEA(start, (size_t)(end - start)))
+            numProcessed++;
+        }
+      }
+      else // Something else - e.g. a URC. Keep it in the backlog, for bufferedPoll
+      {
+        for (int i = 0; i < lineLen; i++)
+          addToBacklog(line[i]);
+        addToBacklog('\r');
+        addToBacklog('\n');
+      }
+    }
+    lineLen = 0;
+    passThrough = false;
+  }
+
+  free(line);
+
+  pruneBacklog(); // Prune any non-actionable events (e.g. the command echo) from the backlog
+
+  if ((!done) && (charsRead > 0))
+    err = IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
+
+  if (_printDebug == true)
+  {
+    debugPrint("pollNMEA: number of NMEA messages processed: ");
+    debugPrintln(numProcessed);
+    if ((err == IRIDIUM_9604_ERROR_ERROR) && (_lastErrorTextLength > 0))
+    {
+      debugPrint("pollNMEA: error: ");
+      debugPrintln(_lastErrorText);
+    }
+  }
+
+  if (err == IRIDIUM_9604_ERROR_SUCCESS)
+    checkCallbacks(); // Call any callbacks which are waiting
+
   return err;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::setClockFromGNSS(void)
+{
+  // AT+UGTMR (the action command) sets the module clock from the GNSS UTC time
+  return sendCommandWithResponse(IRIDIUM_9604_GNSS_TIMER, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr, IRIDIUM_9604_10_SEC_TIMEOUT);
+}
+
+IRIDIUM_9604_error_t DevIridium9604::setGNSSTimeZone(int timeZone)
+{
+  char command[24];
+
+  if ((timeZone < -96) || (timeZone > 96))
+    return IRIDIUM_9604_ERROR_UNEXPECTED_PARAM;
+
+  snprintf(command, sizeof(command), "%s=%d", IRIDIUM_9604_GNSS_TIMER, timeZone);
+  return sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr, IRIDIUM_9604_10_SEC_TIMEOUT);
 }
 
 bool DevIridium9604::processNMEA(const char *sentence, size_t length)

@@ -1771,9 +1771,28 @@ public:
   /**
    * @brief Poll the NMEA messages stored in the module memory (AT+UGNMEA?). The messages are processed as if they had arrived as URCs.
    *
+   * The module empties its NMEA buffer each time it is read. The buffer can hold many messages: each one is processed as it arrives, so there is no size limit and the newest message is always the one stored.
+   *
    * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
    */
   IRIDIUM_9604_error_t pollNMEA(void);
+
+  /**
+   * @brief Set the module clock (+CCLK) from the GNSS UTC time (AT+UGTMR).
+   *
+   * In the satellite RAT, nothing else sets the module clock: the cellular network time (NITZ) is not available.
+   * The GNSS must be on and must have a valid time. Set the time zone first with setGNSSTimeZone() if required.
+   *
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t setClockFromGNSS(void);
+  /**
+   * @brief Set the time zone used when the module clock is set from the GNSS (AT+UGTMR=\<time_zone\>).
+   *
+   * @param timeZone The time zone in quarter hours (as +CCLK): -96 to 96. The factory-programmed value is 0 (UTC).
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t setGNSSTimeZone(int timeZone);
 
   // Has fresh data arrived for this NMEA message? ("One-shot": returns true once per message)
   // If the message is not enabled for URC output (setNMEAoutput) and pollIfNoURC is true, pollNMEA is called first.

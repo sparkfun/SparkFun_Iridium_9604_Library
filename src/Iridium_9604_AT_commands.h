@@ -105,6 +105,7 @@ const char IRIDIUM_9604_FTP_PROTOCOL_ERROR[] = "+UFTPER"; ///< The +UFTPER comma
 const char IRIDIUM_9604_GNSS_POWER[] = "+UGPS";                   ///< GNSS power management configuration
 const char IRIDIUM_9604_GNSS_ASSISTED_IND[] = "+UGIND";           ///< Assisted GNSS unsolicited indication
 const char IRIDIUM_9604_GNSS_REQUEST_LOCATION[] = "+ULOC";        ///< Ask for localization information [Not documented for the 9604]
+const char IRIDIUM_9604_GNSS_TIMER[] = "+UGTMR";                  ///< GNSS indications timer: AT+UGTMR sets the module clock (+CCLK) from the GNSS UTC time; AT+UGTMR=\<time_zone\> sets the time zone
 const char IRIDIUM_9604_GNSS_NMEA[] = "+UGNMEA";                  ///< GNSS NMEA messages configuration. New for the 9604. Replaces +UGRMC
 const char IRIDIUM_9604_GNSS_REQUEST_TIME[] = "+UTIME";           ///< Ask for time information from cellular modem (CellTime)
 const char IRIDIUM_9604_GNSS_TIME_INDICATION[] = "+UTIMEIND";     ///< Time information request status unsolicited indication

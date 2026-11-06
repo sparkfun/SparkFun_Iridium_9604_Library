@@ -95,7 +95,7 @@ Based on the [SparkFun IridiumSBD I2C Arduino Library](https://github.com/sparkf
 | --- | --- | --- |
 | Satellite_Example1_GetIMEI | Prints the satellite serial number and IMEI (+USATSN), the cellular IMEI, the RAT, the satellite system information (+USATINFO) and the lock status (+CULK?) | |
 | Satellite_Example2_CheckSignalQuality | Prints the satellite signal quality and service availability (+CIER / +CIEV URC callbacks) and the SBD registration status (+SBDREG?) | |
-| Satellite_Example3_GetTime | The 9604 does not support -MSSTM: reads the time from the GNSS (ZDA) and the module clock | |
+| Satellite_Example3_GetTime | The 9604 does not support -MSSTM: reads the time from the GNSS (ZDA), sets the module clock from it (+UGTMR) and prints the module clock | |
 | Satellite_Example4_BasicSend | Sends "Hello, world!" (`sendSBDText`) | |
 | Satellite_Example5_Sleep | Powers the module on, sends a message, powers it off (+CPWROFF), repeats | PWR_ON GPIO, interval |
 | Satellite_Example6_SendReceive | Sends a binary message and retrieves any waiting MT messages (`sendReceiveSBDBinary`) | |

@@ -13,8 +13,8 @@
  *
  * The Iridium 9602 / 9603 example read the Iridium system time with AT-MSSTM. AT-MSSTM is not part
  * of the Iridium 9604 AT command set. The Iridium 9604 has a built-in GNSS, so this example gets
- * the UTC time and date from the GNSS NMEA ZDA message instead. It also prints the module's real
- * time clock (AT+CCLK?).
+ * the UTC time and date from the GNSS NMEA ZDA message instead. It also sets the module's real
+ * time clock from the GNSS (AT+UGTMR) and prints it (AT+CCLK?).
  *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
@@ -109,6 +109,8 @@ void setup()
 
 void loop()
 {
+  static bool clockSet = false; // Set the module clock from the GNSS once the GNSS time is valid
+
   if (myModule.getNMEA("ZDA")) // Poll the ZDA message
   {
     nmeaMessage *msg = myModule.getNmeaMessageByName("ZDA");
@@ -122,6 +124,18 @@ void loop()
               myModule.getNmeaMessageField(msg, "day").c_str(),
               time[0], time[1], time[2], time[3], time[4], time[5]);
       Serial.println(buf);
+
+      if (!clockSet)
+      {
+        // In the satellite RAT, nothing else sets the module clock. Set it from the GNSS UTC time (AT+UGTMR)
+        if (myModule.setClockFromGNSS() == IRIDIUM_9604_SUCCESS)
+        {
+          Serial.println(F("Module clock set from the GNSS"));
+          clockSet = true;
+        }
+        else
+          Serial.println(F("setClockFromGNSS failed!"));
+      }
     }
     else
       Serial.println(F("The GNSS time is not yet valid"));
