@@ -762,14 +762,25 @@ IRIDIUM_9604_error_t DevIridium9604::init(unsigned long baud,
     debugPrintln("init: Module responded successfully.");
 
   _baud = baud;
+  setErrorReporting(2); // Verbose errors: "+CME ERROR: <err>". See getLastErrorText()
   setGpioMode(GPIO1, NETWORK_STATUS); // In the satellite RAT, the network status indication shows the service availability
   //setGpioMode(GPIO2, GNSS_SUPPLY_ENABLE);
   setGpioMode(GPIO6, TIME_PULSE_OUTPUT);
-  setSMSMessageFormat(IRIDIUM_9604_MESSAGE_FORMAT_TEXT);
-  autoTimeZone(_autoTimeZoneForBegin);
-  for (int i = 0; i < IRIDIUM_9604_NUM_SOCKETS; i++)
+
+  // The cellular-only commands (SMS, time zone, sockets) return "+CME ERROR: Wrong RAT" in the satellite RAT
+  if (getRAT() == IRIDIUM_9604_RAT_SATELLITE)
   {
-    socketClose(i, IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
+    if (_printDebug == true)
+      debugPrintln("init: satellite RAT selected. Skipping the cellular configuration.");
+  }
+  else
+  {
+    setSMSMessageFormat(IRIDIUM_9604_MESSAGE_FORMAT_TEXT);
+    autoTimeZone(_autoTimeZoneForBegin);
+    for (int i = 0; i < IRIDIUM_9604_NUM_SOCKETS; i++)
+    {
+      socketClose(i, IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
+    }
   }
 
   return IRIDIUM_9604_ERROR_SUCCESS;
@@ -920,6 +931,8 @@ IRIDIUM_9604_error_t DevIridium9604::waitForResponse(const char *expectedRespons
   int responseLen = (int)strlen(expectedResponse);
   int errorLen = (int)strlen(expectedError);
 
+  extendedErrorReset();
+
   while ((!found) && ((sfe_millis() - timeIn) < timeout))
   {
     if (hwAvailable() > 0) // hwAvailable can return -1 if the serial port is nullptr
@@ -948,6 +961,11 @@ IRIDIUM_9604_error_t DevIridium9604::waitForResponse(const char *expectedRespons
       {
         errorIndex = ((errorIndex < errorLen) && (c == expectedError[0])) ? 1 : 0;
       }
+      if (extendedErrorCheck(c)) // +CME ERROR: <err> or +CMS ERROR: <err>
+      {
+        error = true;
+        found = true;
+      }
       //_iridiumResponseBacklog holds the backlog of any events
       // that came in while waiting for response. To be processed later within bufferedPoll().
       // Note: the expectedResponse or expectedError will also be added to the backlog.
@@ -969,6 +987,12 @@ IRIDIUM_9604_error_t DevIridium9604::waitForResponse(const char *expectedRespons
     if (true == _printAtDebug)
     {
       atDebugPrint((error == true) ? expectedError : expectedResponse);
+    }
+
+    if ((error == true) && (_lastErrorTextLength > 0) && (_printDebug == true))
+    {
+      debugPrint("waitForResponse: error: ");
+      debugPrintln(_lastErrorText);
     }
 
     return (error == true) ? IRIDIUM_9604_ERROR_ERROR : IRIDIUM_9604_ERROR_SUCCESS;
@@ -999,6 +1023,7 @@ IRIDIUM_9604_error_t DevIridium9604::sendCommandWithResponse(
     debugPrintln((command == nullptr) ? "" : command);
   }
 
+  extendedErrorReset();
   sendCommand(command, at); // Sending command needs to dump data to backlog buffer as well.
   unsigned long timeIn = sfe_millis();
   if (IRIDIUM_9604_RESPONSE_OK_OR_ERROR == expectedResponse)
@@ -1056,6 +1081,11 @@ IRIDIUM_9604_error_t DevIridium9604::sendCommandWithResponse(
       else
       {
         errorIndex = ((errorIndex < errorLen) && (c == expectedError[0])) ? 1 : 0;
+      }
+      if (extendedErrorCheck(c)) // +CME ERROR: <err> or +CMS ERROR: <err>
+      {
+        error = true;
+        found = true;
       }
       if ((responseIndex < responseLen) && (c == expectedResponse[responseIndex]))
       {
@@ -1400,6 +1430,60 @@ void DevIridium9604::beginSerial(unsigned long baud)
 char *DevIridium9604::iridium_calloc_char(size_t num)
 {
   return (char *)calloc(num, sizeof(char));
+}
+
+void DevIridium9604::extendedErrorReset(void)
+{
+  _cmeErrorIndex = 0;
+  _cmsErrorIndex = 0;
+  _extendedErrorCapturing = false;
+  _lastErrorTextLength = 0;
+  _lastErrorText[0] = 0;
+}
+
+// Look for "\n+CME ERROR: <err>\r\n" or "\n+CMS ERROR: <err>\r\n". Returns true when the <err> has been read.
+// (The partial match restarts in the same way as the OK / ERROR matching in sendCommandWithResponse.)
+bool DevIridium9604::extendedErrorCheck(char c)
+{
+  if (_extendedErrorCapturing) // Read the <err> text: up to the end of the line
+  {
+    if ((c == '\r') || (c == '\n'))
+    {
+      while ((_lastErrorTextLength > 0) && (_lastErrorText[_lastErrorTextLength - 1] == ' '))
+        _lastErrorTextLength--; // Trim any trailing spaces
+      _lastErrorText[_lastErrorTextLength] = 0;
+      _extendedErrorCapturing = false;
+      _cmeErrorIndex = 0;
+      _cmsErrorIndex = 0;
+      return true;
+    }
+    if ((_lastErrorTextLength == 0) && (c == ' ')) // Skip the space after the colon
+      return false;
+    if (_lastErrorTextLength < (_lastErrorTextSize - 1))
+      _lastErrorText[_lastErrorTextLength++] = c;
+    return false;
+  }
+
+  const int cmeLen = (int)sizeof(IRIDIUM_9604_RESPONSE_CME_ERROR) - 1;
+  const int cmsLen = (int)sizeof(IRIDIUM_9604_RESPONSE_CMS_ERROR) - 1;
+
+  if (c == IRIDIUM_9604_RESPONSE_CME_ERROR[_cmeErrorIndex])
+    _cmeErrorIndex++;
+  else
+    _cmeErrorIndex = (c == IRIDIUM_9604_RESPONSE_CME_ERROR[0]) ? 1 : 0;
+
+  if (c == IRIDIUM_9604_RESPONSE_CMS_ERROR[_cmsErrorIndex])
+    _cmsErrorIndex++;
+  else
+    _cmsErrorIndex = (c == IRIDIUM_9604_RESPONSE_CMS_ERROR[0]) ? 1 : 0;
+
+  if ((_cmeErrorIndex == cmeLen) || (_cmsErrorIndex == cmsLen))
+  {
+    _extendedErrorCapturing = true;
+    _lastErrorTextLength = 0;
+    _lastErrorText[0] = 0;
+  }
+  return false;
 }
 
 // This prunes the backlog of non-actionable events. Only the events which contain a URC known to one of the

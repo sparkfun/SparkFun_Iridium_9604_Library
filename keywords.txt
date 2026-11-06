@@ -107,6 +107,8 @@ disconnectMQTT	KEYWORD2
 enableAtDebugging	KEYWORD2
 enableDebugging	KEYWORD2
 enableEcho	KEYWORD2
+setErrorReporting	KEYWORD2
+getLastErrorText	KEYWORD2
 enterPPP	KEYWORD2
 flushNMEA	KEYWORD2
 ftpGetFile	KEYWORD2

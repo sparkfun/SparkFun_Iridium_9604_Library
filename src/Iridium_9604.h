@@ -352,6 +352,27 @@ public:
    */
   IRIDIUM_9604_error_t enableEcho(bool enable = true);
   /**
+   * @brief Configure how the module reports errors (AT+CMEE).
+   *
+   * begin() selects verbose error reporting (AT+CMEE=2), so a failed command returns (e.g.) "+CME ERROR: Wrong RAT"
+   * instead of "ERROR". The library treats "+CME ERROR: <err>" and "+CMS ERROR: <err>" as errors and saves the
+   * reason: see getLastErrorText().
+   *
+   * @param mode 0: plain ERROR; 1: +CME ERROR: \<numeric error code\>; 2: +CME ERROR: \<verbose error text\>.
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t setErrorReporting(uint8_t mode = 2);
+  /**
+   * @brief Get the reason for the most recent error.
+   *
+   * The \<err\> text from the most recent "+CME ERROR: \<err\>" or "+CMS ERROR: \<err\>" response, e.g. "Wrong RAT"
+   * or "operation not supported" (or a number, if AT+CMEE=1). Cleared when the next command is sent.
+   * Empty if the most recent command succeeded, or failed with a plain ERROR.
+   *
+   * @return The error text.
+   */
+  const char *getLastErrorText(void) { return _lastErrorText; }
+  /**
    * @brief Read the manufacturer identification (AT+CGMI).
    *
    * @return The manufacturer ID. Empty on failure.
@@ -2306,6 +2327,12 @@ protected:
   sfe_ip_address_t _lastLocalIP; ///< The local IP address from the most recent +UUSOLI URC.
   uint8_t _maxInitTries; ///< The maximum number of initialization attempts.
   bool _autoTimeZoneForBegin = true; ///< Enable the automatic time zone update during begin().
+  static const size_t _lastErrorTextSize = 64; ///< The size of _lastErrorText.
+  char _lastErrorText[_lastErrorTextSize] = {0}; ///< The \<err\> from the most recent +CME ERROR / +CMS ERROR response.
+  size_t _lastErrorTextLength = 0; ///< The number of characters in _lastErrorText.
+  int _cmeErrorIndex = 0; ///< extendedErrorCheck: the number of IRIDIUM_9604_RESPONSE_CME_ERROR characters matched.
+  int _cmsErrorIndex = 0; ///< extendedErrorCheck: the number of IRIDIUM_9604_RESPONSE_CMS_ERROR characters matched.
+  bool _extendedErrorCapturing = false; ///< extendedErrorCheck: true while the \<err\> text is being read.
   bool _bufferedPollReentrant = false; ///< Prevent reentry of bufferedPoll - just in case it gets called from a callback
   bool _pollReentrant = false;         ///< Prevent reentry of poll - just in case it gets called from a callback
   bool _checkCallbacksReentrant = false; ///< Prevent reentry of checkCallbacks
@@ -2526,7 +2553,20 @@ protected:
   IRIDIUM_9604_error_t autobaud(unsigned long desiredBaud);
 
   /**
-   * @brief Allocate a zeroed char buffer (with new[]). Free it with delete[].
+   * @brief Reset the +CME ERROR / +CMS ERROR matching and clear _lastErrorText. Called before each command.
+   */
+  void extendedErrorReset(void);
+  /**
+   * @brief Look for a "+CME ERROR: <err>" or "+CMS ERROR: <err>" response, one character at a time.
+   *
+   * Saves the \<err\> text in _lastErrorText.
+   *
+   * @param c The next character from the module.
+   * @return true when a complete +CME ERROR / +CMS ERROR line has been received.
+   */
+  bool extendedErrorCheck(char c);
+  /**
+   * @brief Allocate a zeroed char buffer (with calloc). Free it with free().
    *
    * @param num The number of chars.
    * @return The buffer, or nullptr if the allocation failed.

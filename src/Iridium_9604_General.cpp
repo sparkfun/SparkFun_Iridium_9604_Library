@@ -36,6 +36,24 @@ IRIDIUM_9604_error_t DevIridium9604::enableEcho(bool enable)
   return err;
 }
 
+IRIDIUM_9604_error_t DevIridium9604::setErrorReporting(uint8_t mode)
+{
+  IRIDIUM_9604_error_t err;
+  char *command;
+
+  if (mode > 2)
+    return IRIDIUM_9604_ERROR_UNEXPECTED_PARAM;
+
+  command = iridium_calloc_char(strlen(IRIDIUM_9604_COMMAND_CMEE) + 3);
+  if (command == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  sprintf(command, "%s=%u", IRIDIUM_9604_COMMAND_CMEE, (unsigned int)mode);
+  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR,
+                                nullptr, IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
+  free(command);
+  return err;
+}
+
 sfe_string_t DevIridium9604::getManufacturerID(void)
 {
   char *response;

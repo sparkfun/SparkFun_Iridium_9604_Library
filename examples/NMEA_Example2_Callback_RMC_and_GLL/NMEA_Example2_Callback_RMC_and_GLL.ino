@@ -74,7 +74,7 @@ void printNMEAdata(nmeaCallbackDataCommon_t *theData)
       // getNmeaMessageField returns everything as String
       // Use atoi(), atof() or strtod() to convert to numeric types as needed
       Serial.print(" Long: ");
-      float longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert String to float
+      double longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert String to double
       Serial.print(longitude, 8); // Print the longitude with 8 decimal places
       Serial.print(" ");
       Serial.print(myModule.getNmeaMessageFieldCallback(msg, "EW")); // Print the East / West indicator
@@ -99,7 +99,7 @@ void printNMEAdata(nmeaCallbackDataCommon_t *theData)
       // getNmeaMessageField returns everything as String
       // Use atoi(), atof() or strtod() to convert to numeric types as needed
       Serial.print(" Long: ");
-      float longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert String to float
+      double longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert String to double
       Serial.print(longitude, 8); // Print the longitude with 8 decimal places
       Serial.print(" ");
       Serial.print(myModule.getNmeaMessageFieldCallback(msg, "EW")); // Print the East / West indicator

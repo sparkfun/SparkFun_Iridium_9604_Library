@@ -25,6 +25,7 @@
 // ### General
 const char IRIDIUM_9604_COMMAND_AT[] = "AT";           ///< AT "Test"
 const char IRIDIUM_9604_COMMAND_ECHO[] = "E";          ///< Local Echo
+const char IRIDIUM_9604_COMMAND_CMEE[] = "+CMEE";     ///< Report mobile termination error: 0 = ERROR; 1 = +CME ERROR: numeric; 2 = +CME ERROR: verbose
 const char IRIDIUM_9604_COMMAND_MANU_ID[] = "+CGMI";   ///< Manufacturer identification
 const char IRIDIUM_9604_COMMAND_MODEL_ID[] = "+CGMM";  ///< Model identification
 const char IRIDIUM_9604_COMMAND_FW_VER_ID[] = "+CGMR"; ///< Firmware version identification
@@ -162,6 +163,8 @@ const char IRIDIUM_9604_SBD_AUTO_REGISTRATION_URC[] = "+AREG:";     ///< SBD aut
 const char IRIDIUM_9604_RESPONSE_MORE[] = "\n>"; ///< The "\n>" response.
 const char IRIDIUM_9604_RESPONSE_OK[] = "\nOK\r\n"; ///< The "\nOK" response.
 const char IRIDIUM_9604_RESPONSE_ERROR[] = "\nERROR\r\n"; ///< The "\nERROR" response.
+const char IRIDIUM_9604_RESPONSE_CME_ERROR[] = "\n+CME ERROR:"; ///< The "+CME ERROR: <err>" response (AT+CMEE=1 or 2).
+const char IRIDIUM_9604_RESPONSE_CMS_ERROR[] = "\n+CMS ERROR:"; ///< The "+CMS ERROR: <err>" response (SMS commands, AT+CMEE=1 or 2).
 const char IRIDIUM_9604_RESPONSE_CONNECT[] = "\r\nCONNECT\r\n"; ///< The "CONNECT" response.
 #define IRIDIUM_9604_RESPONSE_OK_OR_ERROR nullptr ///< Wait for either OK or ERROR.
 

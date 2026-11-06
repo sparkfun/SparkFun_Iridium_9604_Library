@@ -70,6 +70,11 @@ void setup()
 {
   Serial.begin(115200); // Start the serial console
 
+  // On ESP32, if you need non-default serial pins, uncomment and adapt the next three lines:
+  //int rxPin = 16;
+  //int txPin = 17;
+  //moduleSerial.begin(115200, SERIAL_8N1, rxPin, txPin);
+
   // Wait for user to press key to begin
   Serial.println(F("Iridium 9604 Example"));
   Serial.println(F("Press any key to begin"));
@@ -79,7 +84,7 @@ void setup()
   while (Serial.available()) // Empty the serial RX buffer
     Serial.read();
 
-  //myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on Serial
+  myModule.enableDebugging(); // Comment this line to disable the debug messages on Serial
 
   // Initialize the Iridium 9604
   if (myModule.begin(moduleSerial, 115200))

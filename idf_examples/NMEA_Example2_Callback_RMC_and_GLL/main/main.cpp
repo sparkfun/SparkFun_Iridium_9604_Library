@@ -205,7 +205,7 @@ static SFE_IRIDIUM_9604 myModule(CONFIG_EXAMPLE_PWR_ON_GPIO);
 static void printNMEAdata(nmeaCallbackDataCommon_t *theData)
 {
     nmeaMessage *msg = myModule.getNmeaMessagePtr(theData);
-    float longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert string to float
+    double longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert string to double
 
     if (strcmp(theData->msgId, "RMC") == 0) // Check if this is RMC
     {

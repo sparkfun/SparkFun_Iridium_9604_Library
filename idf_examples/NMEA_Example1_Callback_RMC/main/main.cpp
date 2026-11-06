@@ -206,7 +206,7 @@ static SFE_IRIDIUM_9604 myModule(CONFIG_EXAMPLE_PWR_ON_GPIO);
 static void printNMEAdata(nmeaCallbackDataCommon_t *theData)
 {
     nmeaMessage *msg = myModule.getNmeaMessagePtr(theData);
-    float longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert string to float
+    double longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert string to double
     printf("\nUTC time: %s Date: %s Lat: %s %s Long: %.8f %s (degrees)\n",
            myModule.getNmeaMessageFieldCallback(msg, "time").c_str(), // Print the UTC time
            myModule.getNmeaMessageFieldCallback(msg, "date").c_str(), // UTC date: DDMMYY

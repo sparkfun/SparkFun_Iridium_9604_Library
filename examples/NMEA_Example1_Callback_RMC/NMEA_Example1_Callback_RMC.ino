@@ -75,7 +75,7 @@ void printNMEAdata(nmeaCallbackDataCommon_t *theData)
   // getNmeaMessageField returns everything as String
   // Use atoi(), atof() or strtod() to convert to numeric types as needed
   Serial.print(" Long: ");
-  float longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert String to float
+  double longitude = atof(myModule.getNmeaMessageFieldCallback(msg, "lon").c_str()); // Convert String to double
   Serial.print(longitude, 8); // Print the longitude with 8 decimal places
   Serial.print(" ");
   Serial.print(myModule.getNmeaMessageFieldCallback(msg, "EW")); // Print the East / West indicator
@@ -85,6 +85,11 @@ void printNMEAdata(nmeaCallbackDataCommon_t *theData)
 void setup()
 {
   Serial.begin(115200); // Start the serial console
+
+  // On ESP32, if you need non-default serial pins, uncomment and adapt the next three lines:
+  //int rxPin = 16;
+  //int txPin = 17;
+  //moduleSerial.begin(115200, SERIAL_8N1, rxPin, txPin);
 
   // Wait for user to press key to begin
   Serial.println(F("Iridium 9604 Example"));
