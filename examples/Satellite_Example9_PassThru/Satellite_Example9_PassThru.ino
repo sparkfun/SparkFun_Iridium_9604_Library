@@ -28,9 +28,9 @@
  * AT+SBDIX                           Initiate an SBD session (wait for it to complete - could take several minutes!)
  * AT+SBDSX                           Read the MO and MT buffer status (MO flag should still be '1';
  *                                    MT flag will be '1' if a new message was received)
- * AT+SBDD0                           Clear the MO buffer
+ * AT+SBDD=0                          Clear the MO buffer
  * AT+SBDR                            Read the received message (if there was one) - HEX encoded
- * AT+SBDD1                           Clear the MT buffer
+ * AT+SBDD=1                          Clear the MT buffer
  * AT+SBDSX                           Read the MO and MT buffer status (Both MO and MT flags should be '0')
  *
  * Feel like supporting open source hardware?

@@ -91,16 +91,18 @@ The Iridium 9604's built-in GNSS can send any of DTM, GBS, GGA, GLL, GNS, GRS, G
 
 Based on the [SparkFun IridiumSBD I2C Arduino Library](https://github.com/sparkfun/SparkFun_IridiumSBD_I2C_Arduino_Library) examples. These select the satellite RAT with `setRAT(IRIDIUM_9604_RAT_SATELLITE)`. **Sending messages uses credits!**
 
+SBD sessions (+SBDIX) can take several minutes. By default the SBD methods (`sendSBDText`, `sendReceiveSBDBinary`, etc.) are blocking. Call `setSBDCallback()` to make them non-blocking: they return as soon as the session has started; `bufferedPoll()` watches for the +SBDIX result and calls the callback (with the status and the +SBDIX result) when the session is complete. While a session is in progress the module can not accept AT commands - the other methods return `IRIDIUM_9604_ERROR_SBD_BUSY`. Use `isSBDSessionInProgress()` and `getLastSBDSessionStatus()` in your loop, and `cancelSBDSession()` to cancel. Satellite_Example4, 5 and 8 use this approach.
+
 | Example | What it does | Extra settings |
 | --- | --- | --- |
 | Satellite_Example1_GetIMEI | Prints the satellite serial number and IMEI (+USATSN), the cellular IMEI, the RAT, the satellite system information (+USATINFO) and the lock status (+CULK?) | |
 | Satellite_Example2_CheckSignalQuality | Prints the satellite signal quality and service availability (+CIER / +CIEV URC callbacks) and the SBD registration status (+SBDREG?) | |
 | Satellite_Example3_GetTime | The 9604 does not support -MSSTM: reads the time from the GNSS (ZDA), sets the module clock from it (+UGTMR) and prints the module clock | |
-| Satellite_Example4_BasicSend | Sends "Hello, world!" (`sendSBDText`) | |
-| Satellite_Example5_Sleep | Powers the module on, sends a message, powers it off (+CPWROFF), repeats | PWR_ON GPIO, interval |
+| Satellite_Example4_BasicSend | Sends "Hello, world!" (`sendSBDText`). Non-blocking: `setSBDCallback`, `bufferedPoll`, `isSBDSessionInProgress`; press a key to cancel (`cancelSBDSession`) | |
+| Satellite_Example5_Sleep | Powers the module on, sends a message, powers it off (+CPWROFF), repeats. Non-blocking SBD session (`setSBDCallback`) | PWR_ON GPIO, interval |
 | Satellite_Example6_SendReceive | Sends a binary message and retrieves any waiting MT messages (`sendReceiveSBDBinary`) | |
 | Satellite_Example7_Ring | Waits for ring alerts (+SBDSX) and reads the message (+SBDIXA, +SBDR) | |
-| Satellite_Example8_Beacon | Reads the position from the GNSS (GGA) and sends it at regular intervals | Interval |
+| Satellite_Example8_Beacon | Reads the position from the GNSS (GGA) and sends it at regular intervals. Non-blocking SBD session (`setSBDCallback`) | Interval |
 | Satellite_Example9_PassThru | Passes characters between the console and the module, so you can type AT commands | |
 | Satellite_Example10_LoopBack | Sends what you type to a RockBLOCK ("RB" + serial number) and prints any replies | RockBLOCK serial number |
 | Satellite_Example11_AutoRegistration | Enables automatic registration (+SBDAREG) and prints the +AREG URCs | |

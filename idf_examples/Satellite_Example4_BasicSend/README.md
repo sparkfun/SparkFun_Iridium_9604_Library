@@ -3,6 +3,8 @@
 ESP-IDF version of the Arduino example [Satellite_Example4_BasicSend.ino](../../examples/Satellite_Example4_BasicSend/Satellite_Example4_BasicSend.ino).
 
 This example sends the text message "Hello, world!" using SBD. Sending messages uses credits!
+The SBD session is non-blocking (setSBDCallback): bufferedPoll calls the callback when the session is complete.
+Press any key to cancel the session (cancelSBDSession).
 Based on the SparkFun IridiumSBD I2C Arduino Library example Example3_BasicSend.
 
 ## Hardware

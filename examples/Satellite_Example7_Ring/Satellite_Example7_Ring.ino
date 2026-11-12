@@ -115,9 +115,6 @@ void setup()
       ; // Do nothing more
   }
 
-  // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
-  myModule.enableSBDClearByReset();
-
   // Check signal quality for fun.
   waitForSignal();
 

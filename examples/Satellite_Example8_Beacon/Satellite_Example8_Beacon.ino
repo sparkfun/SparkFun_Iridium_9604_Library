@@ -15,6 +15,9 @@
  * The Iridium 9602 / 9603 example needed a separate u-blox GNSS receiver. The Iridium 9604 has one
  * built in. This example reads the position from the NMEA GGA message.
  *
+ * The SBD session is non-blocking (setSBDCallback): loop() is a state machine which never blocks for long,
+ * so your code can do other things while the GNSS is getting a fix and while the message is being sent.
+ *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
  *
@@ -54,6 +57,59 @@ SFE_IRIDIUM_9604 myModule;
 
 // Time between transmissions (seconds)
 #define BEACON_INTERVAL 600
+
+// The SBD session callback. bufferedPoll calls this when the SBD session is complete.
+// status: IRIDIUM_9604_SUCCESS, or the reason the session failed / was cancelled.
+// session: the +SBDIX result (MO status, MOMSN, MT status, MTMSN, MT length, MT queued) - or nullptr if the
+// module did not return a result (ERROR, timeout, or cancelled).
+// The callback can call other library methods (the session is complete). Keep it short.
+void sbdCallback(IRIDIUM_9604_error_t status, const IRIDIUM_9604_sbd_session_t *session)
+{
+  Serial.println();
+  Serial.print(F("The SBD session is complete. Status: "));
+  Serial.print(status);
+  if (status == IRIDIUM_9604_SUCCESS)
+    Serial.println(F(" (Success)"));
+  else if (status == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
+    Serial.println(F(" (The SBD session failed)"));
+  else if (status == IRIDIUM_9604_ERROR_SBD_CANCELLED)
+    Serial.println(F(" (Cancelled)"));
+  else if (status == IRIDIUM_9604_ERROR_TIMEOUT)
+    Serial.println(F(" (Timeout)"));
+  else if (status == IRIDIUM_9604_ERROR_ERROR)
+  {
+    Serial.print(F(" (The module returned an error: "));
+    Serial.print(myModule.getLastErrorText());
+    Serial.println(F(")"));
+  }
+  else
+    Serial.println();
+
+  if (session != nullptr)
+  {
+    Serial.print(F("MO status: "));
+    Serial.print(session->moStatus);
+    Serial.print(F(" ("));
+    Serial.print(myModule.getSBDErrorString(session->moStatus));
+    Serial.print(F(")  MOMSN: "));
+    Serial.print(session->moMSN);
+    Serial.print(F("  MT status: "));
+    Serial.print(session->mtStatus);
+    Serial.print(F("  MT messages waiting: "));
+    Serial.println(session->mtQueued);
+  }
+}
+
+// loop() is a state machine
+typedef enum
+{
+  WAIT_FOR_FIX, // Poll the GGA message until the GNSS has a fix (for up to 5 minutes)
+  WAIT_FOR_SBD, // Wait for the SBD session to complete
+  WAIT          // Wait for the next transmit time
+} state_t;
+state_t state = WAIT_FOR_FIX;
+unsigned long loopStartTime = 0; // When the current beacon cycle started
+unsigned long lastPoll = 0;      // When the GGA message was last polled
 
 void setup()
 {
@@ -108,39 +164,18 @@ void setup()
   // Enable the NMEA GGA message: one message per navigation solution; save it in the module's memory buffer
   if (myModule.setNMEAoutput("GGA", 1, IRIDIUM_9604_NMEA_OUTPUT_MEMORY) != IRIDIUM_9604_SUCCESS)
     Serial.println(F("setNMEAoutput failed!"));
+
+  // Make the SBD sessions non-blocking: sendSBDText returns once the session has started.
+  // bufferedPoll calls sbdCallback when the session is complete.
+  myModule.setSBDCallback(&sbdCallback);
+
+  Serial.println(F("Beginning to listen for GPS traffic..."));
+  loopStartTime = millis();
 }
 
-void loop()
+// Read the position from the GGA message, and start sending it. Returns true if the SBD session has started
+bool sendPosition(void)
 {
-  unsigned long loopStartTime = millis();
-
-  // Begin listening to the GPS
-  Serial.println(F("Beginning to listen for GPS traffic..."));
-
-  // Look for GPS signal for up to 5 minutes
-  bool fix = false;
-  String quality;
-  while ((!fix) && (millis() - loopStartTime < 5UL * 60UL * 1000UL))
-  {
-    if (myModule.getNMEA("GGA")) // Poll the GGA message
-    {
-      // GGA quality: 0 = no fix; 1 = autonomous GNSS fix; 2 = differential; 6 = estimated
-      if (myModule.getNMEAfield("GGA", "quality", quality) && (quality != "0"))
-        fix = true;
-    }
-    if (!fix)
-      delay(1000UL);
-  }
-
-  // Did we get a GPS fix?
-  if (!fix)
-  {
-    Serial.println(F("Could not get GPS fix."));
-    return;
-  }
-
-  Serial.println(F("A GPS fix was found!"));
-
   String field;
   double latitude = 0.0, longitude = 0.0, altitude = 0.0;
   if (myModule.getNMEAfield("GGA", "lat", field)) // The library converts DDMM.MMMMM to degrees
@@ -174,27 +209,68 @@ void loop()
   Serial.print(outBuffer);
   Serial.println(F("'"));
 
+  // Start sending the message. sendSBDText returns once the session has started
   IRIDIUM_9604_error_t err = myModule.sendSBDText(outBuffer);
   if (err != IRIDIUM_9604_SUCCESS)
   {
     Serial.print(F("Transmission failed with error code "));
     Serial.println(err);
+    return false;
   }
-  else
-  {
-    Serial.println(F("Message sent!"));
-  }
+  return true;
+}
 
-  // Wait
-  int elapsedSeconds = (int)((millis() - loopStartTime) / 1000);
-  if (elapsedSeconds < BEACON_INTERVAL)
+void loop()
+{
+  switch (state)
   {
-    int delaySeconds = BEACON_INTERVAL - elapsedSeconds;
-    Serial.print(F("Waiting for "));
-    Serial.print(delaySeconds);
-    Serial.println(F(" seconds"));
-    delay(1000UL * delaySeconds);
-  }
+  case WAIT_FOR_FIX:
+    // Poll the GGA message once per second, for up to 5 minutes
+    if (millis() - lastPoll >= 1000)
+    {
+      lastPoll = millis();
+      String quality;
+      // GGA quality: 0 = no fix; 1 = autonomous GNSS fix; 2 = differential; 6 = estimated
+      if (myModule.getNMEA("GGA") && myModule.getNMEAfield("GGA", "quality", quality) && (quality != "0"))
+      {
+        Serial.println(F("A GPS fix was found!"));
+        state = sendPosition() ? WAIT_FOR_SBD : WAIT;
+      }
+      else if (millis() - loopStartTime >= 5UL * 60UL * 1000UL)
+      {
+        Serial.println(F("Could not get GPS fix."));
+        state = WAIT;
+      }
+    }
+    break;
 
-  Serial.println(F("Wake up!"));
+  case WAIT_FOR_SBD:
+    // Check for the result of the SBD session. bufferedPoll calls sbdCallback when the session is complete
+    myModule.bufferedPoll();
+    if (!myModule.isSBDSessionInProgress())
+    {
+      if (myModule.getLastSBDSessionStatus() == IRIDIUM_9604_SUCCESS)
+        Serial.println(F("Message sent!"));
+      unsigned long elapsedSeconds = (millis() - loopStartTime) / 1000;
+      if (elapsedSeconds < BEACON_INTERVAL)
+      {
+        Serial.print(F("Waiting for "));
+        Serial.print(BEACON_INTERVAL - elapsedSeconds);
+        Serial.println(F(" seconds"));
+      }
+      state = WAIT;
+    }
+    break;
+
+  case WAIT:
+    // Wait until it is time to send the next beacon. Your code can do other things here
+    if (millis() - loopStartTime >= (1000UL * BEACON_INTERVAL))
+    {
+      Serial.println(F("Wake up!"));
+      Serial.println(F("Beginning to listen for GPS traffic..."));
+      loopStartTime = millis();
+      state = WAIT_FOR_FIX;
+    }
+    break;
+  }
 }

@@ -13,6 +13,10 @@
  * If you have activated your account and have credits, this message should arrive at the endpoints
  * (delivery group) you have configured (email address or HTTP POST).
  *
+ * The SBD session is non-blocking: setSBDCallback makes sendSBDText return as soon as the session has started.
+ * loop() calls bufferedPoll, which calls the callback when the session is complete. Press any key to cancel
+ * the session (cancelSBDSession).
+ *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
  *
@@ -65,6 +69,51 @@ int waitForSignal(void)
   return signalQuality;
 }
 
+// The SBD session callback. bufferedPoll calls this when the SBD session is complete.
+// status: IRIDIUM_9604_SUCCESS, or the reason the session failed / was cancelled.
+// session: the +SBDIX result (MO status, MOMSN, MT status, MTMSN, MT length, MT queued) - or nullptr if the
+// module did not return a result (ERROR, timeout, or cancelled).
+// The callback can call other library methods (the session is complete). Keep it short.
+void sbdCallback(IRIDIUM_9604_error_t status, const IRIDIUM_9604_sbd_session_t *session)
+{
+  Serial.println();
+  Serial.print(F("The SBD session is complete. Status: "));
+  Serial.print(status);
+  if (status == IRIDIUM_9604_SUCCESS)
+    Serial.println(F(" (Success)"));
+  else if (status == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
+    Serial.println(F(" (The SBD session failed)"));
+  else if (status == IRIDIUM_9604_ERROR_SBD_CANCELLED)
+    Serial.println(F(" (Cancelled)"));
+  else if (status == IRIDIUM_9604_ERROR_TIMEOUT)
+    Serial.println(F(" (Timeout)"));
+  else if (status == IRIDIUM_9604_ERROR_ERROR)
+  {
+    Serial.print(F(" (The module returned an error: "));
+    Serial.print(myModule.getLastErrorText());
+    Serial.println(F(")"));
+  }
+  else
+    Serial.println();
+
+  if (session != nullptr)
+  {
+    Serial.print(F("MO status: "));
+    Serial.print(session->moStatus);
+    Serial.print(F(" ("));
+    Serial.print(myModule.getSBDErrorString(session->moStatus));
+    Serial.print(F(")  MOMSN: "));
+    Serial.print(session->moMSN);
+    Serial.print(F("  MT status: "));
+    Serial.print(session->mtStatus);
+    Serial.print(F("  MT messages waiting: "));
+    Serial.println(session->mtQueued);
+  }
+}
+
+bool sessionStarted = false; // true once the SBD session has started
+bool done = false;           // true once the example is complete
+
 void setup()
 {
   Serial.begin(115200); // Start the serial console
@@ -109,9 +158,6 @@ void setup()
       ; // Do nothing more
   }
 
-  // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
-  myModule.enableSBDClearByReset();
-
   myModule.setAllNMEAoutput(0, IRIDIUM_9604_NMEA_OUTPUT_DISABLED); //Disable all NMEA URCs - to avoid debug noise during the message send
 
   // Example: Print the firmware revision
@@ -137,37 +183,78 @@ void setup()
     Serial.println(F(" seconds"));
   }
 
+  // Make the SBD sessions non-blocking: sendSBDText returns once the session has started.
+  // bufferedPoll calls sbdCallback when the session is complete.
+  myModule.setSBDCallback(&sbdCallback);
+
   // Send the message
   Serial.println(F("Trying to send the message.  This might take several minutes."));
+  Serial.println(F("Press any key to cancel."));
   IRIDIUM_9604_error_t err = myModule.sendSBDText("Hello, world!");
   if (err != IRIDIUM_9604_SUCCESS)
   {
     Serial.print(F("sendSBDText failed: error "));
     Serial.println(err);
-    if (err == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
-    {
-      Serial.print(F("The SBD session failed: "));
-      Serial.println(myModule.getSBDErrorString(myModule.getLastSBDSession().moStatus));
-      Serial.println(F("Try again with a better view of the sky."));
-    }
+    done = true;
   }
   else
-  {
-    Serial.println(F("Hey, it worked!"));
-  }
-
-  // Clear the Mobile Originated message buffer
-  Serial.println(F("Clearing the MO buffer."));
-  err = myModule.clearSBDBuffers(IRIDIUM_9604_SBD_CLEAR_MO); // Clear MO buffer
-  if (err != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.print(F("clearSBDBuffers failed: error "));
-    Serial.println(err);
-  }
-
-  Serial.println(F("Done!"));
+    sessionStarted = true;
 }
 
 void loop()
 {
+  // Check for the result of the SBD session (and process any URCs). bufferedPoll calls sbdCallback when the session is complete
+  myModule.bufferedPoll();
+
+  if (done)
+    return;
+
+  // Is the session still in progress?
+  if (myModule.isSBDSessionInProgress())
+  {
+    // We could do other things here - but no AT commands: the other library methods return IRIDIUM_9604_ERROR_SBD_BUSY
+
+    // Print a dot every second
+    static unsigned long lastDot = 0;
+    if (millis() - lastDot >= 1000)
+    {
+      lastDot = millis();
+      Serial.print(F("."));
+    }
+
+    // Cancel the session if the user presses a key
+    if (Serial.available())
+    {
+      while (Serial.available()) // Empty the serial RX buffer
+        Serial.read();
+      Serial.println();
+      Serial.println(F("Cancelling the SBD session..."));
+      myModule.cancelSBDSession(); // The callback is called when the module has ended the session
+    }
+    return;
+  }
+
+  // The session is complete. The callback has been called. getLastSBDSessionStatus returns the status
+  if (sessionStarted)
+  {
+    IRIDIUM_9604_error_t status = myModule.getLastSBDSessionStatus();
+    if (status == IRIDIUM_9604_SUCCESS)
+    {
+      Serial.println(F("Hey, it worked!"));
+
+      // Clear the Mobile Originated message buffer
+      Serial.println(F("Clearing the MO buffer."));
+      IRIDIUM_9604_error_t err = myModule.clearSBDBuffers(IRIDIUM_9604_SBD_CLEAR_MO); // Clear MO buffer
+      if (err != IRIDIUM_9604_SUCCESS)
+      {
+        Serial.print(F("clearSBDBuffers failed: error "));
+        Serial.println(err);
+      }
+    }
+    else if (status == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
+      Serial.println(F("Try again with a better view of the sky."));
+  }
+
+  Serial.println(F("Done!"));
+  done = true;
 }

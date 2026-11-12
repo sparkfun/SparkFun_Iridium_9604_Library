@@ -448,54 +448,18 @@ void DevIridium9604::setSBDAutoRegistrationCallback(void (*autoRegistrationCallb
 // +SBDD - Clear SBD Message Buffer(s)
 // ===========================================================================================
 
-// Do the buffer(s) need clearing? Check the flags with +SBDSX. If +SBDSX fails, assume they do
-static bool sbdClearNeeded(const IRIDIUM_9604_sbd_status_t &status, IRIDIUM_9604_sbd_clear_t buffers)
-{
-  bool mo = (buffers != IRIDIUM_9604_SBD_CLEAR_MT) && (status.moFlag != 0);
-  bool mt = (buffers != IRIDIUM_9604_SBD_CLEAR_MO) && (status.mtFlag != 0);
-  return (mo || mt);
-}
-
 IRIDIUM_9604_error_t DevIridium9604::clearSBDBuffers(IRIDIUM_9604_sbd_clear_t buffers)
-{
-  IRIDIUM_9604_sbd_status_t status;
-
-  // Check the buffer flags first. Don't send +SBDD if the buffer(s) are already empty
-  if ((getSBDStatusExtended(&status) == IRIDIUM_9604_ERROR_SUCCESS) && (!sbdClearNeeded(status, buffers)))
-  {
-    if (_printDebug == true)
-      debugPrintln("clearSBDBuffers: the buffer(s) are already empty");
-    return IRIDIUM_9604_ERROR_SUCCESS;
-  }
-
-  IRIDIUM_9604_error_t err = sendSBDClear(buffers);
-  if ((err == IRIDIUM_9604_ERROR_SUCCESS) || (!_sbdClearByReset))
-    return err;
-
-  // +SBDD failed (it does on the 9604 firmware 07.01). Reboot the module to clear the buffers
-  if (_printDebug == true)
-    debugPrintln("clearSBDBuffers: +SBDD failed. Rebooting the module to clear the buffers");
-  err = reset();
-  if (err != IRIDIUM_9604_ERROR_SUCCESS)
-    return err;
-
-  // Check that the buffer(s) are now empty
-  err = getSBDStatusExtended(&status);
-  if ((err == IRIDIUM_9604_ERROR_SUCCESS) && sbdClearNeeded(status, buffers))
-    err = IRIDIUM_9604_ERROR_ERROR;
-  return err;
-}
-
-IRIDIUM_9604_error_t DevIridium9604::sendSBDClear(IRIDIUM_9604_sbd_clear_t buffers)
 {
   IRIDIUM_9604_error_t err;
   char *command;
   char *response;
 
-  command = iridium_calloc_char(strlen(IRIDIUM_9604_SBD_CLEAR_BUFFERS) + 3);
+  // The 9604 needs an equals: AT+SBDD=<Delete type>. AT+SBDD<Delete type> (the 9602 / 9603 format, and
+  // the format shown in the 9604 AT manual v1.5 BETA) returns "+CME ERROR: unknown"
+  command = iridium_calloc_char(strlen(IRIDIUM_9604_SBD_CLEAR_BUFFERS) + 4);
   if (command == nullptr)
     return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
-  sprintf(command, "%s%d", IRIDIUM_9604_SBD_CLEAR_BUFFERS, (int)buffers); // E.g. AT+SBDD0
+  sprintf(command, "%s=%d", IRIDIUM_9604_SBD_CLEAR_BUFFERS, (int)buffers); // E.g. AT+SBDD=0
 
   response = iridium_calloc_char(minimumResponseAllocation);
   if (response == nullptr)
@@ -507,11 +471,12 @@ IRIDIUM_9604_error_t DevIridium9604::sendSBDClear(IRIDIUM_9604_sbd_clear_t buffe
   err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR,
                                 response, IRIDIUM_9604_10_SEC_TIMEOUT);
 
-  // Response format: \r\n0\r\n\r\nOK\r\n : 0 = buffer(s) cleared successfully; 1 = an error occurred
+  // Response format: \r\n+SBDD:<result>\r\n\r\nOK\r\n (the manual shows <result> without the +SBDD: prefix - also accepted)
+  // <result>: 0 = buffer(s) cleared successfully; 1 = an error occurred
   if (err == IRIDIUM_9604_ERROR_SUCCESS)
   {
     int result = 0;
-    const char *searchPtr = findResponseData(response, "+SBDD", true);
+    const char *searchPtr = findResponseData(response, "+SBDD:", true); // The colon avoids matching an echoed AT+SBDD=
     if ((searchPtr != nullptr) && (sscanf(searchPtr, "%d", &result) == 1))
     {
       if (result != 0)
@@ -650,10 +615,47 @@ IRIDIUM_9604_error_t DevIridium9604::getSBDDeliveryShortCode(uint8_t *dsc)
 // +SBDI / +SBDIX / +SBDIXA - Initiate an SBD Session
 // ===========================================================================================
 
+// Helper: parse the six +SBDIX / +SBDI fields. data points to the first character after the colon
+static bool parseSBDSession(const char *data, IRIDIUM_9604_sbd_session_t &session)
+{
+  if (data == nullptr)
+    return false;
+  return (sscanf(data, "%d,%d,%d,%d,%d,%d", &session.moStatus, &session.moMSN, &session.mtStatus,
+                 &session.mtMSN, &session.mtLength, &session.mtQueued) == 6);
+}
+
 IRIDIUM_9604_error_t DevIridium9604::sbdSessionInternal(const char *command, const char *responseTag, IRIDIUM_9604_sbd_session_t *result)
 {
   IRIDIUM_9604_error_t err;
   char *response;
+
+  bool highLevel = _sbdHighLevelNext; // Was the session started by sendReceiveSBD?
+  _sbdHighLevelNext = false;
+
+  if (_sbdState != IRIDIUM_9604_SBD_STATE_IDLE) // Is a non-blocking session already in progress?
+    return IRIDIUM_9604_ERROR_SBD_BUSY;
+
+  // Non-blocking: send the command and return. bufferedPoll watches for the result and calls the callback
+  if (_sbdCallback != nullptr)
+  {
+    if (_printDebug == true)
+    {
+      debugPrint("sbdSession: starting a non-blocking SBD session. Call bufferedPoll to check for the result. Timeout (ms): ");
+      debugPrintln(_sbdATTimeout);
+    }
+
+    extendedErrorReset();
+    sendCommand(command, true); // This copies any data which has already arrived into the backlog first
+    pruneBacklog(); // Remove any old non-URC lines (e.g. a stray ERROR) from the backlog - so they can not be mistaken for the session result
+
+    _sbdExtended = (strcmp(responseTag, "+SBDI:") != 0);
+    _sbdHighLevel = highLevel;
+    _sbdComplete = false;
+    _sbdHaveResult = false;
+    _sbdStartTime = sfe_millis();
+    _sbdState = IRIDIUM_9604_SBD_STATE_IN_PROGRESS;
+    return IRIDIUM_9604_ERROR_SUCCESS;
+  }
 
   response = iridium_calloc_char(minimumResponseAllocation);
   if (response == nullptr)
@@ -672,40 +674,198 @@ IRIDIUM_9604_error_t DevIridium9604::sbdSessionInternal(const char *command, con
   if (err == IRIDIUM_9604_ERROR_SUCCESS)
   {
     IRIDIUM_9604_sbd_session_t session;
-    int scanned = 0;
-    const char *searchPtr = findResponseData(response, responseTag);
-    if (searchPtr != nullptr)
-      scanned = sscanf(searchPtr, "%d,%d,%d,%d,%d,%d", &session.moStatus, &session.moMSN, &session.mtStatus,
-                       &session.mtMSN, &session.mtLength, &session.mtQueued);
-    if (scanned == 6)
+    if (parseSBDSession(findResponseData(response, responseTag), session))
     {
       _lastSBDSession = session;
       if (result != nullptr)
         *result = session;
-      if (_printDebug == true)
-      {
-        debugPrint("sbdSession: MO status: ");
-        debugPrint(session.moStatus);
-        debugPrint(" (");
-        debugPrint(getSBDErrorString(session.moStatus));
-        debugPrint(") MOMSN: ");
-        debugPrint(session.moMSN);
-        debugPrint(" MT status: ");
-        debugPrint(session.mtStatus);
-        debugPrint(" MTMSN: ");
-        debugPrint(session.mtMSN);
-        debugPrint(" MT length: ");
-        debugPrint(session.mtLength);
-        debugPrint(" MT queued: ");
-        debugPrintln(session.mtQueued);
-      }
+      printSBDSession(session);
     }
     else
       err = IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
   }
 
+  _lastSBDSessionStatus = err;
+
   free(response);
   return err;
+}
+
+void DevIridium9604::printSBDSession(const IRIDIUM_9604_sbd_session_t &session)
+{
+  if (_printDebug == true)
+  {
+    debugPrint("sbdSession: MO status: ");
+    debugPrint(session.moStatus);
+    debugPrint(" (");
+    debugPrint(getSBDErrorString(session.moStatus));
+    debugPrint(") MOMSN: ");
+    debugPrint(session.moMSN);
+    debugPrint(" MT status: ");
+    debugPrint(session.mtStatus);
+    debugPrint(" MTMSN: ");
+    debugPrint(session.mtMSN);
+    debugPrint(" MT length: ");
+    debugPrint(session.mtLength);
+    debugPrint(" MT queued: ");
+    debugPrintln(session.mtQueued);
+  }
+}
+
+// ===========================================================================================
+// Non-blocking SBD sessions - see setSBDCallback
+// ===========================================================================================
+
+// Called by bufferedPoll for each event (line) while a non-blocking session is in progress
+bool DevIridium9604::processSBDSessionEvent(const char *event)
+{
+  if ((_sbdState == IRIDIUM_9604_SBD_STATE_IDLE) || (_sbdComplete) || (event == nullptr))
+    return false;
+
+  bool cancelling = (_sbdState == IRIDIUM_9604_SBD_STATE_CANCELLING);
+
+  // The session result: +SBDIX:<MO status>,<MOMSN>,<MT status>,<MTMSN>,<MT length>,<MT queued>
+  // (The colon avoids matching an echoed AT+SBDIX)
+  const char *tag = nullptr;
+  if (_sbdExtended)
+  {
+    tag = strstr(event, "+SBDIX:");
+    if (tag == nullptr)
+      tag = strstr(event, "+SBDIXA:");
+  }
+  else
+    tag = strstr(event, "+SBDI:");
+
+  if (tag != nullptr)
+  {
+    IRIDIUM_9604_sbd_session_t session;
+    const char *data = strchr(tag, ':') + 1;
+    while (*data == ' ')
+      data++;
+    if (parseSBDSession(data, session))
+    {
+      _lastSBDSession = session;
+      _sbdHaveResult = true;
+      printSBDSession(session);
+      IRIDIUM_9604_error_t status = _sbdHighLevel ? checkSBDSessionResult(session) : IRIDIUM_9604_ERROR_SUCCESS;
+      completeSBDSession(cancelling ? IRIDIUM_9604_ERROR_SBD_CANCELLED : status);
+    }
+    else
+      completeSBDSession(cancelling ? IRIDIUM_9604_ERROR_SBD_CANCELLED : IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE);
+    return true;
+  }
+
+  // The session failed to start: ERROR or +CME ERROR: <err>
+  if (strcmp(event, "ERROR") == 0)
+  {
+    completeSBDSession(cancelling ? IRIDIUM_9604_ERROR_SBD_CANCELLED : IRIDIUM_9604_ERROR_ERROR);
+    return true;
+  }
+  if ((strncmp(event, "+CME ERROR:", 11) == 0) || (strncmp(event, "+CMS ERROR:", 11) == 0))
+  {
+    const char *err = event + 11;
+    while (*err == ' ')
+      err++;
+    strncpy(_lastErrorText, err, _lastErrorTextSize - 1);
+    _lastErrorText[_lastErrorTextSize - 1] = 0;
+    _lastErrorTextLength = strlen(_lastErrorText);
+    if (_printDebug == true)
+    {
+      debugPrint("sbdSession: error: ");
+      debugPrintln(_lastErrorText);
+    }
+    completeSBDSession(cancelling ? IRIDIUM_9604_ERROR_SBD_CANCELLED : IRIDIUM_9604_ERROR_ERROR);
+    return true;
+  }
+
+  // Cancelling: the session was aborted (the final result code is ABORTED - or OK)
+  if (cancelling && ((strcmp(event, "ABORTED") == 0) || (strcmp(event, "OK") == 0)))
+  {
+    completeSBDSession(IRIDIUM_9604_ERROR_SBD_CANCELLED);
+    return true;
+  }
+
+  return false;
+}
+
+void DevIridium9604::completeSBDSession(IRIDIUM_9604_error_t status)
+{
+  _sbdCompleteStatus = status;
+  _sbdComplete = true;
+}
+
+// Called by bufferedPoll - after the events have been processed - so the callback can call other library methods
+void DevIridium9604::checkSBDSession(void)
+{
+  if (_sbdState == IRIDIUM_9604_SBD_STATE_IDLE)
+    return;
+
+  if (!_sbdComplete)
+  {
+    if ((_sbdState == IRIDIUM_9604_SBD_STATE_IN_PROGRESS) && ((sfe_millis() - _sbdStartTime) >= _sbdATTimeout))
+    {
+      if (_printDebug == true)
+        debugPrintln("checkSBDSession: the SBD session timed out");
+      completeSBDSession(IRIDIUM_9604_ERROR_TIMEOUT);
+    }
+    else if ((_sbdState == IRIDIUM_9604_SBD_STATE_CANCELLING) && ((sfe_millis() - _sbdStartTime) >= IRIDIUM_9604_SBD_CANCEL_TIMEOUT))
+    {
+      if (_printDebug == true)
+        debugPrintln("checkSBDSession: no final result code after the cancel. Giving up");
+      completeSBDSession(IRIDIUM_9604_ERROR_SBD_CANCELLED);
+    }
+    else
+      return; // Still in progress
+  }
+
+  // The session is complete. The module can accept AT commands again
+  IRIDIUM_9604_error_t status = _sbdCompleteStatus;
+  _sbdState = IRIDIUM_9604_SBD_STATE_IDLE;
+  _sbdComplete = false;
+
+  // sendReceiveSBD: read the MT message (if one was received)
+  if ((_sbdHighLevel) && (status == IRIDIUM_9604_ERROR_SUCCESS) && (_sbdHaveResult) && (_lastSBDSession.mtStatus == 1) &&
+      (_lastSBDSession.mtLength > 0) && (_sbdRxBuffer != nullptr) && (_sbdRxLength != nullptr))
+  {
+    size_t bytesRead = 0;
+    status = readSBDData(_sbdRxBuffer, _sbdRxBufferSize, &bytesRead);
+    *_sbdRxLength = bytesRead;
+  }
+  _sbdHighLevel = false;
+  _sbdRxBuffer = nullptr;
+  _sbdRxLength = nullptr;
+  _sbdRxBufferSize = 0;
+
+  _lastSBDSessionStatus = status;
+
+  if (_printDebug == true)
+  {
+    debugPrint("checkSBDSession: the SBD session is complete. Status: ");
+    debugPrintln((int)status);
+  }
+
+  if (_sbdCallback != nullptr)
+  {
+    IRIDIUM_9604_sbd_session_t session = _lastSBDSession; // Copy it - the callback might start another session
+    _sbdCallback(status, _sbdHaveResult ? &session : nullptr);
+  }
+}
+
+IRIDIUM_9604_error_t DevIridium9604::cancelSBDSession(void)
+{
+  if (_sbdState == IRIDIUM_9604_SBD_STATE_CANCELLING)
+    return IRIDIUM_9604_ERROR_SUCCESS; // Already cancelling
+
+  if ((_sbdState != IRIDIUM_9604_SBD_STATE_IN_PROGRESS) || (_sbdComplete)) // No session - or it is already complete (the callback will be called)
+    return IRIDIUM_9604_ERROR_INVALID;
+
+  if (_printDebug == true)
+    debugPrintln("cancelSBDSession: sending CR to abort the SBD session");
+
+  hwWrite('\r'); // A character sent during an abortable command aborts it
+  _sbdState = IRIDIUM_9604_SBD_STATE_CANCELLING;
+  _sbdStartTime = sfe_millis();
+  return IRIDIUM_9604_ERROR_SUCCESS;
 }
 
 IRIDIUM_9604_error_t DevIridium9604::sbdSession(IRIDIUM_9604_sbd_session_t *result)
@@ -1231,39 +1391,10 @@ const char *DevIridium9604::getSBDErrorString(int error)
 // High-level SBD send / receive - similar to the SparkFun IridiumSBD library
 // ===========================================================================================
 
-IRIDIUM_9604_error_t DevIridium9604::sendReceiveSBD(const uint8_t *txData, size_t txLength, bool txIsText,
-                                                    uint8_t *rxBuffer, size_t *rxLength)
+IRIDIUM_9604_error_t DevIridium9604::checkSBDSessionResult(const IRIDIUM_9604_sbd_session_t &session)
 {
-  IRIDIUM_9604_error_t err;
-  size_t rxBufferSize = (rxLength != nullptr) ? *rxLength : 0;
-
-  if (rxLength != nullptr)
-    *rxLength = 0;
-
-  (void)txIsText; // Text and binary messages are both written with +SBDW (HEX encoded)
-
-  // Write the MO message - or clear the MO buffer if there is no message to send (receive only)
-  if (txData != nullptr)
-    err = writeSBDData(txData, txLength);
-  else
-    err = clearSBDBuffers(IRIDIUM_9604_SBD_CLEAR_MO);
-  if (err != IRIDIUM_9604_ERROR_SUCCESS)
-  {
-    if (_printDebug == true)
-    {
-      debugPrint("sendReceiveSBD: write / clear MO buffer failed: ");
-      debugPrintln(err);
-    }
-    return err;
-  }
-
-  // Start the extended SBD session
-  IRIDIUM_9604_sbd_session_t session;
-  err = sbdSessionExtended(&session);
-  if (err != IRIDIUM_9604_ERROR_SUCCESS)
-    return err;
-
-  // Check the MO status. +SBDIX: 0 to -4 = success. (The 9602 / 9603 reported 0 to 4 - so use abs to be safe)
+  // Check the MO status. +SBDIX: 0 to -4 = success. (The 9602 / 9603 reported 0 to 4 - and the 9604 has been seen to
+  // report 18 for -18 - so use abs to be safe)
   int moStatus = (session.moStatus < 0) ? (0 - session.moStatus) : session.moStatus;
   if (moStatus > 4)
   {
@@ -1283,13 +1414,71 @@ IRIDIUM_9604_error_t DevIridium9604::sendReceiveSBD(const uint8_t *txData, size_
     return IRIDIUM_9604_ERROR_SBD_SESSION_FAILED;
   }
 
-  if ((session.mtStatus == 1) && (session.mtLength > 0) && (rxBuffer != nullptr) && (rxLength != nullptr))
+  return IRIDIUM_9604_ERROR_SUCCESS;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::sendReceiveSBD(const uint8_t *txData, size_t txLength, bool txIsText,
+                                                    uint8_t *rxBuffer, size_t *rxLength)
+{
+  IRIDIUM_9604_error_t err;
+  size_t rxBufferSize = (rxLength != nullptr) ? *rxLength : 0;
+
+  if (_sbdState != IRIDIUM_9604_SBD_STATE_IDLE) // Is a non-blocking session already in progress?
+    return IRIDIUM_9604_ERROR_SBD_BUSY;
+
+  if (rxLength != nullptr)
+    *rxLength = 0;
+
+  (void)txIsText; // Text and binary messages are both written with +SBDW (HEX encoded)
+
+  // Write the MO message - or clear the MO buffer if there is no message to send (receive only)
+  if (txData != nullptr)
+    err = writeSBDData(txData, txLength);
+  else
+    err = clearSBDBuffers(IRIDIUM_9604_SBD_CLEAR_MO);
+  if (err != IRIDIUM_9604_ERROR_SUCCESS)
+  {
+    if (_printDebug == true)
+    {
+      debugPrint("sendReceiveSBD: write / clear MO buffer failed: ");
+      debugPrintln(err);
+    }
+    _lastSBDSessionStatus = err;
+    return err;
+  }
+
+  // Non-blocking: start the session and return. checkSBDSession (called by bufferedPoll) checks the result,
+  // reads the MT message into rxBuffer and calls the callback
+  if (_sbdCallback != nullptr)
+  {
+    _sbdRxBuffer = rxBuffer;
+    _sbdRxLength = rxLength;
+    _sbdRxBufferSize = rxBufferSize;
+    _sbdHighLevelNext = true;
+    err = sbdSessionExtended(nullptr);
+    if (err != IRIDIUM_9604_ERROR_SUCCESS)
+    {
+      _sbdRxBuffer = nullptr;
+      _sbdRxLength = nullptr;
+      _lastSBDSessionStatus = err;
+    }
+    return err;
+  }
+
+  // Blocking: start the extended SBD session and wait for the result
+  IRIDIUM_9604_sbd_session_t session;
+  err = sbdSessionExtended(&session);
+  if (err == IRIDIUM_9604_ERROR_SUCCESS)
+    err = checkSBDSessionResult(session);
+
+  if ((err == IRIDIUM_9604_ERROR_SUCCESS) && (session.mtStatus == 1) && (session.mtLength > 0) && (rxBuffer != nullptr) && (rxLength != nullptr))
   {
     size_t bytesRead = 0;
     err = readSBDData(rxBuffer, rxBufferSize, &bytesRead);
     *rxLength = bytesRead;
   }
 
+  _lastSBDSessionStatus = err;
   return err;
 }
 

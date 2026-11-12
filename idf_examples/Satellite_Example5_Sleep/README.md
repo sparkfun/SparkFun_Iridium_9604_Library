@@ -4,6 +4,7 @@ ESP-IDF version of the Arduino example [Satellite_Example5_Sleep.ino](../../exam
 
 This example powers the module on, sends an SBD message, then powers the module down (AT+CPWROFF) and waits.
 This example needs the PWR_ON pin. Sending messages uses credits!
+The SBD session is non-blocking (setSBDCallback): bufferedPoll calls the callback when the session is complete.
 Based on the SparkFun IridiumSBD I2C Arduino Library example Example5_Sleep.
 
 ## Hardware

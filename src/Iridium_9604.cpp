@@ -320,8 +320,10 @@ bool DevIridium9604::bufferedPoll(void)
         debugPrintln(event);
       }
 
-      // Process the event
-      bool latestHandled = processURCEvent((const char *)event);
+      // Process the event. Is it the result of a non-blocking SBD session? If not, is it a URC?
+      bool latestHandled = processSBDSessionEvent((const char *)event);
+      if (!latestHandled)
+        latestHandled = processURCEvent((const char *)event);
       if (latestHandled)
       {
         if ((true == _printAtDebug) && (nullptr != event))
@@ -355,6 +357,8 @@ bool DevIridium9604::bufferedPoll(void)
   }
 
   _bufferedPollReentrant = false;
+
+  checkSBDSession(); // Check for an SBD session timeout. Call the SBD callback if the session is complete
 
   checkCallbacks(); // Call any (NMEA) callbacks which are waiting
 
@@ -1021,6 +1025,16 @@ IRIDIUM_9604_error_t DevIridium9604::sendCommandWithResponse(
   const char *expectedError = nullptr;
   const bool printResponse = true; // Print the full response when debugging is enabled
   bool printedSomething = false;
+
+  if (_sbdState != IRIDIUM_9604_SBD_STATE_IDLE) // A non-blocking SBD session is in progress. The module can not accept commands
+  {
+    if (_printDebug == true)
+    {
+      debugPrint("sendCommandWithResponse: an SBD session is in progress. Ignoring: ");
+      debugPrintln(command);
+    }
+    return IRIDIUM_9604_ERROR_SBD_BUSY;
+  }
 
   if (_printDebug == true)
   {

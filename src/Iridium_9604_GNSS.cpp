@@ -289,6 +289,9 @@ IRIDIUM_9604_error_t DevIridium9604::pollNMEA(void)
   int numProcessed = 0;
   const char prefix[] = "+UGNMEA:";
 
+  if (_sbdState != IRIDIUM_9604_SBD_STATE_IDLE) // A non-blocking SBD session is in progress. The module can not accept commands
+    return IRIDIUM_9604_ERROR_SBD_BUSY;
+
   line = iridium_calloc_char(lineSize);
   if (line == nullptr)
     return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;

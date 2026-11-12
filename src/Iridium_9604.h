@@ -2048,24 +2048,13 @@ public:
   /**
    * @brief Clear the mobile originated and/or mobile terminated SBD buffers (AT+SBDD).
    *
-   * The buffer flags are checked first (AT+SBDSX): +SBDD is only sent if a buffer needs clearing.
-   * On the 9604 firmware 07.01, +SBDD returns "+CME ERROR: unknown". The only other way to clear the buffers is
-   * to reboot the module. If enableSBDClearByReset() has been called, clearSBDBuffers reboots the module (reset())
-   * when +SBDD fails, then checks that the buffer(s) are empty.
+   * The 9604 needs an equals (AT+SBDD=0) and replies +SBDD:\<result\>. (AT+SBDD0 - the 9602 / 9603 format,
+   * and the format in the 9604 AT manual v1.5 BETA - returns "+CME ERROR: unknown".)
    *
    * @param buffers Which buffer(s) to clear.
    * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
    */
   IRIDIUM_9604_error_t clearSBDBuffers(IRIDIUM_9604_sbd_clear_t buffers = IRIDIUM_9604_SBD_CLEAR_MO);
-  /**
-   * @brief Allow clearSBDBuffers() to reboot the module if +SBDD fails.
-   *
-   * Rebooting takes several seconds and resets the settings which are not saved in NVM (see reset()).
-   * The examples which receive messages enable this, so they can empty the MO buffer before a mailbox check.
-   *
-   * @param enable true to allow the reboot.
-   */
-  void enableSBDClearByReset(bool enable = true) { _sbdClearByReset = enable; }
 
   // +SBDDET: detach. error (if not nullptr) returns the <error> code: 0 or negative - see getSBDErrorString
   /**
@@ -2293,6 +2282,66 @@ public:
    */
   unsigned long getSBDATTimeout(void) { return _sbdATTimeout; }
 
+  // Non-blocking SBD sessions
+  /**
+   * @brief Set the SBD session callback - and make the SBD sessions non-blocking.
+   *
+   * Without a callback (the default), the SBD session methods (sendSBDText, sendSBDBinary, sendReceiveSBDText,
+   * sendReceiveSBDBinary, sbdSession, sbdSessionExtended) are blocking: they return when the session is complete,
+   * which can take several minutes.
+   *
+   * With a callback, they are non-blocking: they write the MO buffer (+SBDW), send the session command (AT+SBDIX)
+   * and return IRIDIUM_9604_SUCCESS straight away. Call bufferedPoll() regularly (e.g. in loop()). bufferedPoll()
+   * watches for the +SBDIX response and calls the callback when the session is complete. The callback is called
+   * from bufferedPoll() - after the URCs have been processed - so it can call other library methods
+   * (e.g. readSBDData, clearSBDBuffers), or start the next session.
+   *
+   * While the session is in progress, the module cannot accept AT commands: the other library methods return
+   * IRIDIUM_9604_ERROR_SBD_BUSY. Use isSBDSessionInProgress() to check if a session is in progress, and
+   * getLastSBDSessionStatus() / getLastSBDSession() for the result of the most recent session.
+   * cancelSBDSession() cancels the session. The session is timed out after getSBDATTimeout() (default 5 minutes).
+   *
+   * sendReceiveSBDText / sendReceiveSBDBinary: if a message was received (MT status 1), it is read (+SBDR) into
+   * rxBuffer before the callback is called, and *rxLength is updated. rxBuffer and rxLength must stay valid until
+   * the callback is called (e.g. make them global or static).
+   *
+   * @param sbdCallback The callback, or nullptr to make the SBD sessions blocking again.
+   *        status: IRIDIUM_9604_SUCCESS; IRIDIUM_9604_ERROR_SBD_SESSION_FAILED (see session->moStatus and getSBDErrorString());
+   *        IRIDIUM_9604_ERROR_SBD_RX_OVERFLOW; IRIDIUM_9604_ERROR_ERROR (ERROR / +CME ERROR - see getLastErrorText());
+   *        IRIDIUM_9604_ERROR_TIMEOUT; IRIDIUM_9604_ERROR_SBD_CANCELLED.
+   *        session: the +SBDIX result (all six fields), or nullptr if no result was received.
+   */
+  void setSBDCallback(IRIDIUM_9604_sbd_callback_t sbdCallback) { _sbdCallback = sbdCallback; }
+  /**
+   * @brief Check if a non-blocking SBD session is in progress (or being cancelled).
+   *
+   * Becomes false just before the callback is called.
+   *
+   * @return true if a session is in progress.
+   */
+  bool isSBDSessionInProgress(void) { return (_sbdState != IRIDIUM_9604_SBD_STATE_IDLE); }
+  /**
+   * @brief The status of the most recent SBD session - the status passed to the callback.
+   *
+   * For blocking sessions, the value returned by the session method.
+   *
+   * @return The status. IRIDIUM_9604_ERROR_INVALID if no session has been started.
+   */
+  IRIDIUM_9604_error_t getLastSBDSessionStatus(void) { return _lastSBDSessionStatus; }
+  /**
+   * @brief Cancel the non-blocking SBD session (the equivalent of ISBDCallback returning false in the
+   * SparkFun IridiumSBD library).
+   *
+   * Sends a single CR to the module, to abort AT+SBDIX. (The "Can be aborted" attribute of the satellite commands
+   * is not documented in the 9604 AT manual v1.5 BETA: if the module does not abort the session, it ends normally.)
+   * The library waits (non-blocking) for the module's final result code - for up to IRIDIUM_9604_SBD_CANCEL_TIMEOUT -
+   * then calls the callback with IRIDIUM_9604_ERROR_SBD_CANCELLED. If the +SBDIX result arrives first, it is passed
+   * to the callback: the MO message may have been sent!
+   *
+   * @return IRIDIUM_9604_SUCCESS if the cancellation has started. IRIDIUM_9604_ERROR_INVALID if no session is in progress.
+   */
+  IRIDIUM_9604_error_t cancelSBDSession(void);
+
   // ===========================================================================================
   // The URC handler interface - see urcHandler.h. Used by the URC handler classes. Not for general use.
   // ===========================================================================================
@@ -2363,7 +2412,6 @@ protected:
   sfe_ip_address_t _lastLocalIP; ///< The local IP address from the most recent +UUSOLI URC.
   uint8_t _maxInitTries; ///< The maximum number of initialization attempts.
   bool _autoTimeZoneForBegin = true; ///< Enable the automatic time zone update during begin().
-  bool _sbdClearByReset = false; ///< Allow clearSBDBuffers() to reboot the module if +SBDD fails.
   static const size_t _lastErrorTextSize = 64; ///< The size of _lastErrorText.
   char _lastErrorText[_lastErrorTextSize] = {0}; ///< The \<err\> from the most recent +CME ERROR / +CMS ERROR response.
   size_t _lastErrorTextLength = 0; ///< The number of characters in _lastErrorText.
@@ -2397,6 +2445,24 @@ protected:
   int _satelliteServiceAvailable = -1; ///< From +CIEV:1
   IRIDIUM_9604_sbd_session_t _lastSBDSession; ///< The result of the most recent SBD session.
   unsigned long _sbdATTimeout = IRIDIUM_9604_SBD_SESSION_DEFAULT_TIMEOUT; ///< The AT command timeout for SBD sessions (ms).
+
+  // Non-blocking SBD sessions
+  static const uint8_t IRIDIUM_9604_SBD_STATE_IDLE = 0;        ///< _sbdState: no session in progress
+  static const uint8_t IRIDIUM_9604_SBD_STATE_IN_PROGRESS = 1; ///< _sbdState: the session command has been sent. Waiting for the result
+  static const uint8_t IRIDIUM_9604_SBD_STATE_CANCELLING = 2;  ///< _sbdState: cancelSBDSession has been called. Waiting for the final result code
+  IRIDIUM_9604_sbd_callback_t _sbdCallback = nullptr; ///< The SBD session callback. nullptr = blocking sessions.
+  uint8_t _sbdState = IRIDIUM_9604_SBD_STATE_IDLE; ///< The state of the non-blocking SBD session.
+  unsigned long _sbdStartTime = 0; ///< millis when the non-blocking session started (or was cancelled).
+  bool _sbdExtended = true; ///< true for +SBDIX / +SBDIXA; false for +SBDI.
+  bool _sbdHighLevel = false; ///< true if the session was started by sendReceiveSBD: check the MO / MT status and read the MT message.
+  bool _sbdHighLevelNext = false; ///< Set by sendReceiveSBD before it starts the session.
+  uint8_t *_sbdRxBuffer = nullptr; ///< sendReceiveSBD: where to store the MT message.
+  size_t *_sbdRxLength = nullptr; ///< sendReceiveSBD: the size of _sbdRxBuffer in, the number of bytes received out.
+  size_t _sbdRxBufferSize = 0; ///< sendReceiveSBD: the size of _sbdRxBuffer.
+  bool _sbdComplete = false; ///< The session is complete: call the callback.
+  IRIDIUM_9604_error_t _sbdCompleteStatus = IRIDIUM_9604_ERROR_SUCCESS; ///< The status for the callback.
+  bool _sbdHaveResult = false; ///< true if the +SBDIX result was received.
+  IRIDIUM_9604_error_t _lastSBDSessionStatus = IRIDIUM_9604_ERROR_INVALID; ///< The status of the most recent SBD session.
   /**
    * @brief Send an SBD session command (+SBDI / +SBDIX / +SBDIXA) and parse the result.
    *
@@ -2406,6 +2472,36 @@ protected:
    * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
    */
   IRIDIUM_9604_error_t sbdSessionInternal(const char *command, const char *responseTag, IRIDIUM_9604_sbd_session_t *result);
+  /**
+   * @brief Check the result of an SBD session: the MO status (0 to -4 = success) and the MT status (2 = error). Used by sendReceiveSBD.
+   *
+   * @param session The session result.
+   * @return IRIDIUM_9604_SUCCESS or IRIDIUM_9604_ERROR_SBD_SESSION_FAILED.
+   */
+  IRIDIUM_9604_error_t checkSBDSessionResult(const IRIDIUM_9604_sbd_session_t &session);
+  /**
+   * @brief Non-blocking SBD session: check an event (line) from bufferedPoll for the session result, ERROR, +CME ERROR or ABORTED.
+   *
+   * @param event The event.
+   * @return true if the event was the session result / final result code.
+   */
+  bool processSBDSessionEvent(const char *event);
+  /**
+   * @brief Non-blocking SBD session: mark the session complete. checkSBDSession calls the callback.
+   *
+   * @param status The status for the callback.
+   */
+  void completeSBDSession(IRIDIUM_9604_error_t status);
+  /**
+   * @brief Non-blocking SBD session: check for a timeout; read the MT message (sendReceiveSBD) and call the callback when the session is complete. Called by bufferedPoll.
+   */
+  void checkSBDSession(void);
+  /**
+   * @brief Print the SBD session result (debug).
+   *
+   * @param session The session result.
+   */
+  void printSBDSession(const IRIDIUM_9604_sbd_session_t &session);
   /**
    * @brief The common code for the high-level SBD send / receive methods.
    *
@@ -2589,13 +2685,6 @@ protected:
    */
   IRIDIUM_9604_error_t autobaud(unsigned long desiredBaud);
 
-  /**
-   * @brief Send AT+SBDD\<buffers\> and check the result. Called by clearSBDBuffers().
-   *
-   * @param buffers Which buffer(s) to clear.
-   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
-   */
-  IRIDIUM_9604_error_t sendSBDClear(IRIDIUM_9604_sbd_clear_t buffers);
   /**
    * @brief Reset the +CME ERROR / +CMS ERROR matching and clear _lastErrorText. Called before each command.
    */

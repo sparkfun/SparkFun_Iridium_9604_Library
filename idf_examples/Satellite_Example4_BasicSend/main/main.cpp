@@ -10,6 +10,8 @@
  * ESP-IDF version of the Arduino example Satellite_Example4_BasicSend.ino
  *
  * This example sends the text message "Hello, world!" using SBD. Sending messages uses credits!
+ * The SBD session is non-blocking (setSBDCallback): bufferedPoll calls the callback when the session is complete.
+ * Press any key to cancel the session (cancelSBDSession).
  * Based on the SparkFun IridiumSBD I2C Arduino Library example Example3_BasicSend.
  *
  * Feel like supporting open source hardware?
@@ -212,6 +214,32 @@ static int waitForSignal(void)
     return signalQuality;
 }
 
+// The SBD session callback. bufferedPoll calls this when the SBD session is complete.
+// status: IRIDIUM_9604_SUCCESS, or the reason the session failed / was cancelled.
+// session: the +SBDIX result (MO status, MOMSN, MT status, MTMSN, MT length, MT queued) - or nullptr if the
+// module did not return a result (ERROR, timeout, or cancelled).
+// The callback can call other library methods (the session is complete). Keep it short.
+static void sbdCallback(IRIDIUM_9604_error_t status, const IRIDIUM_9604_sbd_session_t *session)
+{
+    const char *text = "";
+    if (status == IRIDIUM_9604_SUCCESS)
+        text = " (Success)";
+    else if (status == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
+        text = " (The SBD session failed)";
+    else if (status == IRIDIUM_9604_ERROR_SBD_CANCELLED)
+        text = " (Cancelled)";
+    else if (status == IRIDIUM_9604_ERROR_TIMEOUT)
+        text = " (Timeout)";
+    else if (status == IRIDIUM_9604_ERROR_ERROR)
+        text = " (The module returned an error)";
+    printf("\nThe SBD session is complete. Status: %d%s %s\n", (int)status, text,
+           (status == IRIDIUM_9604_ERROR_ERROR) ? myModule.getLastErrorText() : "");
+
+    if (session != nullptr)
+        printf("MO status: %d (%s)  MOMSN: %d  MT status: %d  MT messages waiting: %d\n", session->moStatus,
+               myModule.getSBDErrorString(session->moStatus), session->moMSN, session->mtStatus, session->mtQueued);
+}
+
 extern "C" void app_main(void)
 {
     printf("Iridium 9604 Example\n");
@@ -222,9 +250,6 @@ extern "C" void app_main(void)
 
     beginModule(myModule);
     selectRAT(myModule, IRIDIUM_9604_RAT_SATELLITE);
-
-    // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
-    myModule.enableSBDClearByReset();
 
     myModule.setAllNMEAoutput(0, IRIDIUM_9604_NMEA_OUTPUT_DISABLED); //Disable all NMEA URCs - to avoid debug noise during the message send
 
@@ -239,28 +264,62 @@ extern "C" void app_main(void)
     if ((myModule.getSBDTrafficManagementStatus(&loeStatus, &loeTime) == IRIDIUM_9604_SUCCESS) && (loeStatus == 0) && (loeTime > 0))
         printf("A traffic management period is active. It ends in %lu seconds\n", loeTime);
 
+    // Make the SBD sessions non-blocking: sendSBDText returns once the session has started.
+    // bufferedPoll calls sbdCallback when the session is complete.
+    myModule.setSBDCallback(&sbdCallback);
+
     // Send the message
     printf("Trying to send the message.  This might take several minutes.\n");
+    printf("Press any key to cancel.\n");
     IRIDIUM_9604_error_t err = myModule.sendSBDText("Hello, world!");
     if (err != IRIDIUM_9604_SUCCESS)
     {
         printf("sendSBDText failed: error %d\n", (int)err);
-        if (err == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
-        {
-            printf("The SBD session failed: %s\n", myModule.getSBDErrorString(myModule.getLastSBDSession().moStatus));
-            printf("Try again with a better view of the sky.\n");
-        }
-    }
-    else
-    {
-        printf("Hey, it worked!\n");
+        freeze("Done!");
     }
 
-    // Clear the Mobile Originated message buffer
-    printf("Clearing the MO buffer.\n");
-    err = myModule.clearSBDBuffers(IRIDIUM_9604_SBD_CLEAR_MO); // Clear MO buffer
-    if (err != IRIDIUM_9604_SUCCESS)
-        printf("clearSBDBuffers failed: error %d\n", (int)err);
+    // Wait for the session to complete
+    unsigned long lastDot = millis();
+    while (myModule.isSBDSessionInProgress())
+    {
+        // Check for the result of the SBD session (and process any URCs). bufferedPoll calls sbdCallback when the session is complete
+        myModule.bufferedPoll();
+
+        // We could do other things here - but no AT commands: the other library methods return IRIDIUM_9604_ERROR_SBD_BUSY
+
+        // Print a dot every second
+        if (millis() - lastDot >= 1000)
+        {
+            lastDot = millis();
+            printf(".");
+            fflush(stdout);
+        }
+
+        // Cancel the session if the user presses a key
+        if (consoleRead() >= 0)
+        {
+            consoleFlush();
+            printf("\nCancelling the SBD session...\n");
+            myModule.cancelSBDSession(); // The callback is called when the module has ended the session
+        }
+
+        delay(10);
+    }
+
+    // The session is complete. The callback has been called. getLastSBDSessionStatus returns the status
+    IRIDIUM_9604_error_t status = myModule.getLastSBDSessionStatus();
+    if (status == IRIDIUM_9604_SUCCESS)
+    {
+        printf("Hey, it worked!\n");
+
+        // Clear the Mobile Originated message buffer
+        printf("Clearing the MO buffer.\n");
+        err = myModule.clearSBDBuffers(IRIDIUM_9604_SBD_CLEAR_MO); // Clear MO buffer
+        if (err != IRIDIUM_9604_SUCCESS)
+            printf("clearSBDBuffers failed: error %d\n", (int)err);
+    }
+    else if (status == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
+        printf("Try again with a better view of the sky.\n");
 
     printf("Done!\n");
 }

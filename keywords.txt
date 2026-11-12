@@ -10,6 +10,7 @@ ClockData	KEYWORD1
 DateData	KEYWORD1
 DevIridium9604	KEYWORD1
 IRIDIUM_9604_areg_event_t	KEYWORD1
+IRIDIUM_9604_sbd_callback_t	KEYWORD1
 IRIDIUM_9604_cier_mode_t	KEYWORD1
 IRIDIUM_9604_ciev_indicator_t	KEYWORD1
 IRIDIUM_9604_error_t	KEYWORD1
@@ -87,7 +88,6 @@ begin	KEYWORD2
 bufferedPoll	KEYWORD2
 checkCallbacks	KEYWORD2
 clearSBDBuffers	KEYWORD2
-enableSBDClearByReset	KEYWORD2
 clock	KEYWORD2
 configSecurityProfile	KEYWORD2
 configSecurityProfileString	KEYWORD2
@@ -129,6 +129,10 @@ getIMEI	KEYWORD2
 getIMSI	KEYWORD2
 getIndicatorEventReporting	KEYWORD2
 getLastSBDSession	KEYWORD2
+setSBDCallback	KEYWORD2
+isSBDSessionInProgress	KEYWORD2
+getLastSBDSessionStatus	KEYWORD2
+cancelSBDSession	KEYWORD2
 getLockStatus	KEYWORD2
 getMQTTprotocolError	KEYWORD2
 getManufacturerID	KEYWORD2

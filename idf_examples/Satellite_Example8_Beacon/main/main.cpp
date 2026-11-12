@@ -11,6 +11,7 @@
  *
  * This example reads the position from the GNSS (NMEA GGA) and sends it using SBD at regular intervals.
  * Sending messages uses credits!
+ * The SBD session is non-blocking (setSBDCallback): bufferedPoll calls the callback when the session is complete.
  * Based on the SparkFun IridiumSBD I2C Arduino Library example Example6_Beacon.
  *
  * Feel like supporting open source hardware?
@@ -203,6 +204,32 @@ static SFE_IRIDIUM_9604 myModule(CONFIG_EXAMPLE_PWR_ON_GPIO);
 
 #define BEACON_INTERVAL CONFIG_EXAMPLE_BEACON_INTERVAL // Time between transmissions (seconds)
 
+// The SBD session callback. bufferedPoll calls this when the SBD session is complete.
+// status: IRIDIUM_9604_SUCCESS, or the reason the session failed / was cancelled.
+// session: the +SBDIX result (MO status, MOMSN, MT status, MTMSN, MT length, MT queued) - or nullptr if the
+// module did not return a result (ERROR, timeout, or cancelled).
+// The callback can call other library methods (the session is complete). Keep it short.
+static void sbdCallback(IRIDIUM_9604_error_t status, const IRIDIUM_9604_sbd_session_t *session)
+{
+    const char *text = "";
+    if (status == IRIDIUM_9604_SUCCESS)
+        text = " (Success)";
+    else if (status == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
+        text = " (The SBD session failed)";
+    else if (status == IRIDIUM_9604_ERROR_SBD_CANCELLED)
+        text = " (Cancelled)";
+    else if (status == IRIDIUM_9604_ERROR_TIMEOUT)
+        text = " (Timeout)";
+    else if (status == IRIDIUM_9604_ERROR_ERROR)
+        text = " (The module returned an error)";
+    printf("\nThe SBD session is complete. Status: %d%s %s\n", (int)status, text,
+           (status == IRIDIUM_9604_ERROR_ERROR) ? myModule.getLastErrorText() : "");
+
+    if (session != nullptr)
+        printf("MO status: %d (%s)  MOMSN: %d  MT status: %d  MT messages waiting: %d\n", session->moStatus,
+               myModule.getSBDErrorString(session->moStatus), session->moMSN, session->mtStatus, session->mtQueued);
+}
+
 extern "C" void app_main(void)
 {
     printf("Iridium 9604 Example\n");
@@ -221,6 +248,10 @@ extern "C" void app_main(void)
     // Store the GGA message in the module memory - so we can poll it (AT+UGNMEA="GGA",1,1)
     if (myModule.setNMEAoutput("GGA", 1, IRIDIUM_9604_NMEA_OUTPUT_MEMORY) != IRIDIUM_9604_SUCCESS)
         printf("setNMEAoutput failed!\n");
+
+    // Make the SBD sessions non-blocking: sendSBDText returns once the session has started.
+    // bufferedPoll calls sbdCallback when the session is complete.
+    myModule.setSBDCallback(&sbdCallback);
 
     while (true)
     {
@@ -271,11 +302,21 @@ extern "C" void app_main(void)
 
         printf("Transmitting message '%s'\n", outBuffer);
 
-        IRIDIUM_9604_error_t err = myModule.sendSBDText(outBuffer);
+        IRIDIUM_9604_error_t err = myModule.sendSBDText(outBuffer); // Returns once the session has started
         if (err != IRIDIUM_9604_SUCCESS)
             printf("Transmission failed with error code %d\n", (int)err);
         else
-            printf("Message sent!\n");
+        {
+            // Wait for the session to complete. bufferedPoll calls sbdCallback when the session is complete
+            while (myModule.isSBDSessionInProgress())
+            {
+                myModule.bufferedPoll();
+                // Your code can do other things here - while the message is being sent
+                delay(10);
+            }
+            if (myModule.getLastSBDSessionStatus() == IRIDIUM_9604_SUCCESS)
+                printf("Message sent!\n");
+        }
 
         // Sleep
         int elapsedSeconds = (int)((millis() - loopStartTime) / 1000);

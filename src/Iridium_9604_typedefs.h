@@ -40,6 +40,7 @@
 #define IRIDIUM_9604_SOCKET_WRITE_TIMEOUT 10000 ///< Timeout (ms).
 #define IRIDIUM_9604_SECURITY_RESPONSE_TIMEOUT 10000 ///< Timeout (ms).
 #define IRIDIUM_9604_SBD_SESSION_DEFAULT_TIMEOUT 300000 ///< Default timeout for an SBD session (+SBDI / +SBDIX / +SBDDET / +SBDREG): 5 minutes
+#define IRIDIUM_9604_SBD_CANCEL_TIMEOUT 10000 ///< cancelSBDSession: how long to wait for the module to end the session (final result code) before giving up: 10 seconds
 #define IRIDIUM_9604_RESET_TIMEOUT 120000 ///< reset() waits this long for the module to respond after the reset
 #define IRIDIUM_9604_SBDLOE_TIMEOUT 15000 ///< +SBDLOE can take up to 10 seconds to acquire the Iridium system time
 
@@ -137,7 +138,9 @@ typedef enum
   IRIDIUM_9604_ERROR_ERROR,                ///< 8
   IRIDIUM_9604_ERROR_SBD_SESSION_FAILED,   ///< 9: New for the 9604. The SBD session (+SBDI / +SBDIX) failed - see getLastSBDSession() and getSBDErrorString()
   IRIDIUM_9604_ERROR_SBD_RX_OVERFLOW,      ///< 10: New for the 9604. The received (MT) SBD message was too large for the buffer and has been truncated
-  IRIDIUM_9604_ERROR_SBD_WRITE_FAILED      ///< 11: New for the 9604. +SBDW returned a non-zero status
+  IRIDIUM_9604_ERROR_SBD_WRITE_FAILED,     ///< 11: New for the 9604. +SBDW returned a non-zero status
+  IRIDIUM_9604_ERROR_SBD_BUSY,             ///< 12: New for the 9604. A non-blocking SBD session is in progress: the module cannot accept AT commands until it completes (see setSBDCallback)
+  IRIDIUM_9604_ERROR_SBD_CANCELLED         ///< 13: New for the 9604. The non-blocking SBD session was cancelled (see cancelSBDSession)
 } IRIDIUM_9604_error_t;
 #define IRIDIUM_9604_SUCCESS IRIDIUM_9604_ERROR_SUCCESS ///< Success.
 
@@ -691,6 +694,17 @@ typedef struct
   int mtLength;  ///< \<MT length\>: length in bytes of the received MT message. 0 if none
   int mtQueued;  ///< \<MT queued\>: count of MT messages waiting at the gateway
 } IRIDIUM_9604_sbd_session_t;
+
+/**
+ * @brief The SBD session callback - see setSBDCallback()
+ *
+ * status: IRIDIUM_9604_SUCCESS; IRIDIUM_9604_ERROR_SBD_SESSION_FAILED (see session->moStatus and getSBDErrorString());
+ * IRIDIUM_9604_ERROR_SBD_RX_OVERFLOW; IRIDIUM_9604_ERROR_ERROR (the module returned ERROR / +CME ERROR - see getLastErrorText());
+ * IRIDIUM_9604_ERROR_TIMEOUT; IRIDIUM_9604_ERROR_SBD_CANCELLED.
+ * session: the +SBDIX / +SBDI result. nullptr if no result was received (ERROR, timeout, or cancelled before the result arrived).
+ * Only valid during the callback: copy it to keep it (or call getLastSBDSession()).
+ */
+typedef void (*IRIDIUM_9604_sbd_callback_t)(IRIDIUM_9604_error_t status, const IRIDIUM_9604_sbd_session_t *session);
 
 /**
  * @brief The result of +SBDSX

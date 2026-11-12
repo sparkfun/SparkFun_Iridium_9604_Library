@@ -15,6 +15,9 @@
  * which GPIO pin is connected to PWR_ON.
  * This sketch sends a message every 5 minutes, powering the module down in between.
  *
+ * The SBD session is non-blocking (setSBDCallback): loop() is a state machine which never blocks for long,
+ * so your code can do other things while the message is being sent and while the module is powered down.
+ *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
  *
@@ -52,6 +55,59 @@ SFE_IRIDIUM_9604 myModule(PWR_ON_PIN);
 
 #define TRANSMIT_INTERVAL (5UL * 60UL * 1000UL) // Send a message every 5 minutes
 
+// The SBD session callback. bufferedPoll calls this when the SBD session is complete.
+// status: IRIDIUM_9604_SUCCESS, or the reason the session failed / was cancelled.
+// session: the +SBDIX result (MO status, MOMSN, MT status, MTMSN, MT length, MT queued) - or nullptr if the
+// module did not return a result (ERROR, timeout, or cancelled).
+// The callback can call other library methods (the session is complete). Keep it short.
+void sbdCallback(IRIDIUM_9604_error_t status, const IRIDIUM_9604_sbd_session_t *session)
+{
+  Serial.println();
+  Serial.print(F("The SBD session is complete. Status: "));
+  Serial.print(status);
+  if (status == IRIDIUM_9604_SUCCESS)
+    Serial.println(F(" (Success)"));
+  else if (status == IRIDIUM_9604_ERROR_SBD_SESSION_FAILED)
+    Serial.println(F(" (The SBD session failed)"));
+  else if (status == IRIDIUM_9604_ERROR_SBD_CANCELLED)
+    Serial.println(F(" (Cancelled)"));
+  else if (status == IRIDIUM_9604_ERROR_TIMEOUT)
+    Serial.println(F(" (Timeout)"));
+  else if (status == IRIDIUM_9604_ERROR_ERROR)
+  {
+    Serial.print(F(" (The module returned an error: "));
+    Serial.print(myModule.getLastErrorText());
+    Serial.println(F(")"));
+  }
+  else
+    Serial.println();
+
+  if (session != nullptr)
+  {
+    Serial.print(F("MO status: "));
+    Serial.print(session->moStatus);
+    Serial.print(F(" ("));
+    Serial.print(myModule.getSBDErrorString(session->moStatus));
+    Serial.print(F(")  MOMSN: "));
+    Serial.print(session->moMSN);
+    Serial.print(F("  MT status: "));
+    Serial.print(session->mtStatus);
+    Serial.print(F("  MT messages waiting: "));
+    Serial.println(session->mtQueued);
+  }
+}
+
+// loop() is a state machine
+typedef enum
+{
+  POWER_ON,     // Power the module on, begin, send the message
+  WAIT_FOR_SBD, // Wait for the SBD session to complete
+  POWER_OFF,    // Power the module down
+  SLEEP         // Wait for the next transmit time
+} state_t;
+state_t state = POWER_ON;
+unsigned long sleepStart = 0;
+
 void setup()
 {
   Serial.begin(115200); // Start the serial console
@@ -71,57 +127,88 @@ void setup()
     Serial.read();
 
   //myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on Serial
+
+  // Make the SBD sessions non-blocking: sendSBDText returns once the session has started.
+  // bufferedPoll calls sbdCallback when the session is complete.
+  myModule.setSBDCallback(&sbdCallback);
 }
 
 void loop()
 {
-  // Power the module on
-  Serial.println(F("Powering the module on..."));
-  myModule.modulePowerOn();
-  delay(5000); // Give the module time to start
-
-  // Initialize the Iridium 9604
-  if (!myModule.begin(moduleSerial, 115200))
+  switch (state)
   {
-    Serial.println(F("Unable to communicate with the Iridium 9604. Trying again in 10 seconds..."));
-    delay(10000);
-    return;
-  }
-  Serial.println(F("Iridium 9604 connected!"));
-
-  // Select the satellite RAT - if needed. The selection is stored in non-volatile memory, so this
-  // only reboots the module the first time
-  if (myModule.setRAT(IRIDIUM_9604_RAT_SATELLITE) != IRIDIUM_9604_SUCCESS)
-    Serial.println(F("setRAT failed!"));
-
-  // Send the message
-  Serial.println(F("Trying to send the message.  This might take several minutes."));
-  char message[32];
-  snprintf(message, sizeof(message), "Hello from millis %lu", millis());
-  IRIDIUM_9604_error_t err = myModule.sendSBDText(message);
-  if (err != IRIDIUM_9604_SUCCESS)
+  case POWER_ON:
   {
-    Serial.print(F("sendSBDText failed: error "));
-    Serial.println(err);
+    // Power the module on
+    Serial.println(F("Powering the module on..."));
+    myModule.modulePowerOn();
+    delay(5000); // Give the module time to start
+
+    // Initialize the Iridium 9604
+    if (!myModule.begin(moduleSerial, 115200))
+    {
+      Serial.println(F("Unable to communicate with the Iridium 9604. Trying again in 10 seconds..."));
+      delay(10000);
+      break;
+    }
+    Serial.println(F("Iridium 9604 connected!"));
+
+    // Select the satellite RAT - if needed. The selection is stored in non-volatile memory, so this
+    // only reboots the module the first time
+    if (myModule.setRAT(IRIDIUM_9604_RAT_SATELLITE) != IRIDIUM_9604_SUCCESS)
+      Serial.println(F("setRAT failed!"));
+
+    // Start sending the message. sendSBDText returns once the session has started
+    Serial.println(F("Trying to send the message.  This might take several minutes."));
+    char message[32];
+    snprintf(message, sizeof(message), "Hello from millis %lu", millis());
+    IRIDIUM_9604_error_t err = myModule.sendSBDText(message);
+    if (err != IRIDIUM_9604_SUCCESS)
+    {
+      Serial.print(F("sendSBDText failed: error "));
+      Serial.println(err);
+      state = POWER_OFF;
+    }
+    else
+      state = WAIT_FOR_SBD;
   }
-  else
+  break;
+
+  case WAIT_FOR_SBD:
+    // Check for the result of the SBD session. bufferedPoll calls sbdCallback when the session is complete
+    myModule.bufferedPoll();
+    if (!myModule.isSBDSessionInProgress())
+    {
+      if (myModule.getLastSBDSessionStatus() == IRIDIUM_9604_SUCCESS)
+        Serial.println(F("Hey, it worked!"));
+      state = POWER_OFF;
+    }
+    // Your code can do other things here - while the message is being sent
+    break;
+
+  case POWER_OFF:
   {
-    Serial.println(F("Hey, it worked!"));
+    // Power the module down
+    Serial.println(F("Powering the module down (AT+CPWROFF)..."));
+    IRIDIUM_9604_error_t err = myModule.modulePowerOff();
+    if (err != IRIDIUM_9604_SUCCESS)
+    {
+      Serial.print(F("modulePowerOff failed: error "));
+      Serial.println(err);
+    }
+    Serial.println(F("Sleeping for 5 minutes..."));
+    sleepStart = millis();
+    state = SLEEP;
   }
+  break;
 
-  // Power the module down
-  Serial.println(F("Powering the module down (AT+CPWROFF)..."));
-  err = myModule.modulePowerOff();
-  if (err != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.print(F("modulePowerOff failed: error "));
-    Serial.println(err);
+  case SLEEP:
+    // Your code can do other things here - while the module is powered down
+    if (millis() - sleepStart >= TRANSMIT_INTERVAL)
+    {
+      Serial.println(F("Wake up!"));
+      state = POWER_ON;
+    }
+    break;
   }
-
-  // Sleep
-  Serial.println(F("Sleeping for 5 minutes..."));
-  delay(TRANSMIT_INTERVAL);
-
-  // Wake
-  Serial.println(F("Wake up!"));
 }

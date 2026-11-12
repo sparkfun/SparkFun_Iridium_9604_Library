@@ -4,6 +4,7 @@ ESP-IDF version of the Arduino example [Satellite_Example8_Beacon.ino](../../exa
 
 This example reads the position from the GNSS (NMEA GGA) and sends it using SBD at regular intervals.
 Sending messages uses credits!
+The SBD session is non-blocking (setSBDCallback): bufferedPoll calls the callback when the session is complete.
 Based on the SparkFun IridiumSBD I2C Arduino Library example Example6_Beacon.
 
 ## Hardware

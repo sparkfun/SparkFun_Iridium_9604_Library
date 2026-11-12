@@ -242,9 +242,6 @@ extern "C" void app_main(void)
     beginModule(myModule);
     selectRAT(myModule, IRIDIUM_9604_RAT_SATELLITE);
 
-    // On the 9604 firmware 07.01, AT+SBDD (clear the SBD buffers) fails. Allow clearSBDBuffers to reboot the module instead
-    myModule.enableSBDClearByReset();
-
     printf("Enter the message you would like to send, and press Enter:\n");
 
     char inputString[201];
