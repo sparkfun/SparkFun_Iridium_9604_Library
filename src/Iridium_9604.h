@@ -148,9 +148,53 @@ public:
   /**
    * @brief Invert the polarity of the power pin, if required. Normally the module's PWR_ON pin is pulled low and released to toggle the power. Some boards need it to be pulled high and released instead.
    *
+   * Ignored if a PWR_ON pin write callback has been set (see setPowerOnPinWriteCallback).
+   *
    * @param invert true to invert the power pin polarity.
    */
   void invertPowerPin(bool invert = false);
+
+  /**
+   * @brief Set a callback to write the 9604 PWR_ON pin - in place of the GPIO pin passed to the constructor.
+   *
+   * Use this if PWR_ON is not driven by a GPIO pin. E.g. on the SparkFun RockBLOCK 9604 Shield, PWR_ON is
+   * driven through a TCA9555 I2C port expander: driving the expander pin high pulls PWR_ON low (through a FET
+   * on the RockBLOCK). powerOn, powerOff, modulePowerOn and hwEmergencyShutdown call the callback. The powerPin
+   * passed to the constructor can be -1. invertPowerPin is ignored.
+   *
+   * @param callback The callback: void callback(bool state). state is the level the PWR_ON pin should see:
+   *        false = pull PWR_ON low (asserted); true = release PWR_ON (high, via the module's internal pull-up).
+   *        nullptr to use the GPIO pin again.
+   */
+  void setPowerOnPinWriteCallback(IRIDIUM_9604_pin_write_callback_t callback) { _powerOnPinWriteCallback = callback; }
+  /**
+   * @brief Set a callback to write the 9604 RESET_N pin - in place of the GPIO pin passed to the constructor.
+   *
+   * Use this if RESET_N is not driven by a GPIO pin. E.g. on the SparkFun RockBLOCK 9604 Shield, RESET_N is
+   * driven through a TCA9555 I2C port expander: driving the expander pin high pulls RESET_N low (through a FET on
+   * the Shield and the TPS3808 supervisor on the RockBLOCK). hwReset calls the callback. The resetPin passed to the
+   * constructor can be -1.
+   *
+   * @param callback The callback: void callback(bool state). state is the level the RESET_N pin should see:
+   *        false = pull RESET_N low (asserted); true = release RESET_N (high, via the module's internal pull-up).
+   *        nullptr to use the GPIO pin again.
+   */
+  void setResetPinWriteCallback(IRIDIUM_9604_pin_write_callback_t callback) { _resetPinWriteCallback = callback; }
+  /**
+   * @brief Reset (reboot) the module: hold RESET_N low for IRIDIUM_9604_RESET_PULSE_PERIOD (200 ms), then release it.
+   *
+   * An abrupt software reset: the current parameter settings are not saved in NVM and there is no network detach.
+   * Needs the reset pin (constructor) or a RESET_N pin write callback (setResetPinWriteCallback).
+   * The module takes a few seconds to restart: call begin() again afterwards.
+   */
+  void hwReset(void);
+  /**
+   * @brief Abrupt emergency hardware shutdown: hold PWR_ON low for IRIDIUM_9604_EMERGENCY_SHUTDOWN_PULSE_PERIOD (20 s), then release it.
+   *
+   * Blocks for 20 seconds. Use modulePowerOff() (+CPWROFF) - or hwReset() - in preference to this.
+   * Needs the power pin (constructor) or a PWR_ON pin write callback (setPowerOnPinWriteCallback).
+   */
+  void hwEmergencyShutdown(void);
 
   /**
    * @brief Gracefully disconnect from the network and power the module off (AT+CPWROFF).
@@ -159,7 +203,7 @@ public:
    */
   IRIDIUM_9604_error_t modulePowerOff(void); // Graceful disconnect and shutdown using +CPWROFF.
   /**
-   * @brief Power the module on by pulsing the PWR_ON pin. Requires the powerPin to have been provided to the constructor.
+   * @brief Power the module on by pulsing the PWR_ON pin. Requires the powerPin to have been provided to the constructor - or a PWR_ON pin write callback (setPowerOnPinWriteCallback).
    */
   void modulePowerOn(void);                  // Requires access to the PWR_ON pin
 
@@ -2406,6 +2450,8 @@ protected:
   int _powerPin; ///< The PWR_ON pin. -1 if not connected.
   int _resetPin; ///< The RESET_N pin. -1 if not connected.
   bool _invertPowerPin = false; ///< Invert the power pin polarity.
+  IRIDIUM_9604_pin_write_callback_t _powerOnPinWriteCallback = nullptr; ///< The PWR_ON pin write callback. nullptr = use _powerPin.
+  IRIDIUM_9604_pin_write_callback_t _resetPinWriteCallback = nullptr; ///< The RESET_N pin write callback. nullptr = use _resetPin.
 
   unsigned long _baud; ///< The current baud rate.
   sfe_ip_address_t _lastRemoteIP; ///< The remote IP address from the most recent +UUSOLI URC.
@@ -2541,9 +2587,29 @@ protected:
   void powerOff(void); // Long pulse on PWR_ON to do a graceful shutdown. Note modulePowerOff (+CPWROFF) is preferred.
 
   /**
-   * @brief Perform a hardware (emergency) reset using the RESET_N pin.
+   * @brief Write the PWR_ON pin: using the callback (if set), else the GPIO pin. Never drives the pin high: true releases it.
+   *
+   * @param state The level the PWR_ON pin should see: false = low (asserted); true = released.
    */
-  void hwReset(void);
+  void writePowerOnPin(bool state);
+  /**
+   * @brief Write the RESET_N pin: using the callback (if set), else the GPIO pin. Never drives the pin high: true releases it.
+   *
+   * @param state The level the RESET_N pin should see: false = low (asserted); true = released.
+   */
+  void writeResetPin(bool state);
+  /**
+   * @brief Check if the PWR_ON pin can be written: GPIO pin or callback.
+   *
+   * @return true if the PWR_ON pin can be written.
+   */
+  bool havePowerOnPin(void) { return ((_powerOnPinWriteCallback != nullptr) || (_powerPin >= 0)); }
+  /**
+   * @brief Check if the RESET_N pin can be written: GPIO pin or callback.
+   *
+   * @return true if the RESET_N pin can be written.
+   */
+  bool haveResetPin(void) { return ((_resetPinWriteCallback != nullptr) || (_resetPin >= 0)); }
 
   /**
    * @brief Set the Mobile Network Operator profile (AT+UMNOPROF).

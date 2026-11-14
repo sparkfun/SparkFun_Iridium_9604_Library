@@ -658,14 +658,14 @@ IRIDIUM_9604_error_t DevIridium9604::modulePowerOff(void)
 
 void DevIridium9604::modulePowerOn(void)
 {
-  if (_powerPin >= 0)
+  if (havePowerOnPin())
   {
     powerOn();
   }
   else
   {
     if (_printDebug == true)
-      debugPrintln("modulePowerOn: not supported. _powerPin not defined.");
+      debugPrintln("modulePowerOn: not supported. No power pin or power pin write callback.");
   }
 }
 
@@ -800,23 +800,59 @@ void DevIridium9604::invertPowerPin(bool invert)
   _invertPowerPin = invert;
 }
 
+// Write the PWR_ON pin. state is the level the 9604 pin should see: false = low (asserted); true = released.
+// The 9604 PWR_ON input must not be driven high by an external device (absolute maximum 1.65 V): the GPIO pin
+// is released (made an input) instead. With invertPowerPin (e.g. a FET between the GPIO and PWR_ON), the GPIO
+// is driven high to assert, and released (input) to release.
+void DevIridium9604::writePowerOnPin(bool state)
+{
+  if (_powerOnPinWriteCallback != nullptr)
+  {
+    _powerOnPinWriteCallback(state);
+    return;
+  }
+  if (_powerPin < 0)
+    return;
+  if (state) // Release
+    sfe_pin_input(_powerPin); // Return to high-impedance, rely on (e.g.) the module's internal pull-up
+  else // Assert
+  {
+    sfe_pin_write(_powerPin, _invertPowerPin); // Set the pin state before making it an output
+    sfe_pin_output(_powerPin);
+    sfe_pin_write(_powerPin, _invertPowerPin);
+  }
+}
+
+// Write the RESET_N pin. state is the level the 9604 pin should see: false = low (asserted); true = released.
+// The 9604 RESET_N input must not be driven high by an external device: the GPIO pin is released (made an input) instead.
+void DevIridium9604::writeResetPin(bool state)
+{
+  if (_resetPinWriteCallback != nullptr)
+  {
+    _resetPinWriteCallback(state);
+    return;
+  }
+  if (_resetPin < 0)
+    return;
+  if (state) // Release
+    sfe_pin_input(_resetPin); // Return to high-impedance, rely on the module's internal pull-up
+  else // Assert
+  {
+    sfe_pin_write(_resetPin, false); // Set the pin state before making it an output
+    sfe_pin_output(_resetPin);
+    sfe_pin_write(_resetPin, false);
+  }
+}
+
 // Do a graceful power off. Hold the PWR_ON pin low for IRIDIUM_9604_POWER_OFF_PULSE_PERIOD
 // Note: +CPWROFF () is preferred to this.
 void DevIridium9604::powerOff(void)
 {
-  if (_powerPin >= 0)
+  if (havePowerOnPin())
   {
-    if (_invertPowerPin) // Set the pin state before making it an output
-      sfe_pin_write(_powerPin, true);
-    else
-      sfe_pin_write(_powerPin, false);
-    sfe_pin_output(_powerPin);
-    if (_invertPowerPin) // Set the pin state
-      sfe_pin_write(_powerPin, true);
-    else
-      sfe_pin_write(_powerPin, false);
+    writePowerOnPin(false); // Pull PWR_ON low
     sfe_delay(IRIDIUM_9604_POWER_OFF_PULSE_PERIOD);
-    sfe_pin_input(_powerPin); // Return to high-impedance, rely on (e.g.) the module's internal pull-up
+    writePowerOnPin(true); // Release PWR_ON
     if (_printDebug == true)
       debugPrintln("powerOff: complete");
   }
@@ -824,70 +860,45 @@ void DevIridium9604::powerOff(void)
 
 void DevIridium9604::powerOn(void)
 {
-  if (_powerPin >= 0)
+  if (havePowerOnPin())
   {
-    if (_invertPowerPin) // Set the pin state before making it an output
-      sfe_pin_write(_powerPin, true);
-    else
-      sfe_pin_write(_powerPin, false);
-    sfe_pin_output(_powerPin);
-    if (_invertPowerPin) // Set the pin state
-      sfe_pin_write(_powerPin, true);
-    else
-      sfe_pin_write(_powerPin, false);
+    writePowerOnPin(false); // Pull PWR_ON low
     sfe_delay(IRIDIUM_9604_POWER_ON_PULSE_PERIOD);
-    sfe_pin_input(_powerPin); // Return to high-impedance, rely on (e.g.) the module's internal pull-up
+    writePowerOnPin(true); // Release PWR_ON
     //sfe_delay(2000);        // Do this in init. Wait before sending AT commands to module. 100 is too short.
     if (_printDebug == true)
       debugPrintln("powerOn: complete");
   }
 }
 
-// This does an abrupt emergency hardware shutdown of the module.
-// It only works if you have access to both the RESET_N and PWR_ON pins.
+// Reset (reboot) the module: an abrupt software reset. Hold RESET_N low for IRIDIUM_9604_RESET_PULSE_PERIOD
 void DevIridium9604::hwReset(void)
 {
-  if ((_resetPin >= 0) && (_powerPin >= 0))
+  if (haveResetPin())
   {
-    sfe_pin_write(_resetPin, true); // Start by making sure the RESET_N pin is high
-    sfe_pin_output(_resetPin);
-    sfe_pin_write(_resetPin, true);
-
-    if (_invertPowerPin) // Now pull PWR_ON low - invert as necessary (on the Asset Tracker)
-    {
-      sfe_pin_write(_powerPin, true); // Inverted - Asset Tracker
-      sfe_pin_output(_powerPin);
-      sfe_pin_write(_powerPin, true);
-    }
-    else
-    {
-      sfe_pin_write(_powerPin, false); // Not inverted
-      sfe_pin_output(_powerPin);
-      sfe_pin_write(_powerPin, false);
-    }
-
-    sfe_delay(IRIDIUM_9604_RESET_PULSE_PERIOD); // Wait 23 seconds... (Yes, really!)
-
-    sfe_pin_write(_resetPin, false); // Now pull RESET_N low
-
-    sfe_delay(100); // Wait a little... (The data sheet doesn't say how long for)
-
-    if (_invertPowerPin) // Now pull PWR_ON high - invert as necessary (on the Asset Tracker)
-    {
-      sfe_pin_write(_powerPin, false); // Inverted - Asset Tracker
-    }
-    else
-    {
-      sfe_pin_write(_powerPin, true); // Not inverted
-    }
-
-    sfe_delay(1500); // Wait 1.5 seconds
-
-    sfe_pin_write(_resetPin, true); // Now pull RESET_N high again
-
-    sfe_pin_input(_resetPin); // Return to high-impedance, rely on the module's internal pull-up
-    sfe_pin_input(_powerPin); // Return to high-impedance, rely on the module's internal pull-up
+    writeResetPin(false); // Pull RESET_N low
+    sfe_delay(IRIDIUM_9604_RESET_PULSE_PERIOD);
+    writeResetPin(true); // Release RESET_N
+    if (_printDebug == true)
+      debugPrintln("hwReset: complete");
   }
+  else if (_printDebug == true)
+    debugPrintln("hwReset: not supported. No reset pin or reset pin write callback.");
+}
+
+// Abrupt emergency hardware shutdown. Hold PWR_ON low for IRIDIUM_9604_EMERGENCY_SHUTDOWN_PULSE_PERIOD
+void DevIridium9604::hwEmergencyShutdown(void)
+{
+  if (havePowerOnPin())
+  {
+    writePowerOnPin(false); // Pull PWR_ON low
+    sfe_delay(IRIDIUM_9604_EMERGENCY_SHUTDOWN_PULSE_PERIOD);
+    writePowerOnPin(true); // Release PWR_ON
+    if (_printDebug == true)
+      debugPrintln("hwEmergencyShutdown: complete");
+  }
+  else if (_printDebug == true)
+    debugPrintln("hwEmergencyShutdown: not supported. No power pin or power pin write callback.");
 }
 
 IRIDIUM_9604_error_t DevIridium9604::setClock(uint8_t y, uint8_t mo, uint8_t d,

@@ -32,8 +32,9 @@
 #define IRIDIUM_9604_3_MIN_TIMEOUT 180000 ///< Timeout (ms).
 #define IRIDIUM_9604_SET_BAUD_TIMEOUT 500 ///< Timeout (ms).
 #define IRIDIUM_9604_POWER_OFF_PULSE_PERIOD 3200 ///< Hold PWR_ON low for this long to power the module off
-#define IRIDIUM_9604_POWER_ON_PULSE_PERIOD 100 ///< Hold PWR_ON low for this long to power the module on (as SARA-R510M8S)
-#define IRIDIUM_9604_RESET_PULSE_PERIOD 23000 ///< Used to perform an abrupt emergency hardware shutdown. 23 seconds... (Yes, really!)
+#define IRIDIUM_9604_POWER_ON_PULSE_PERIOD 200 ///< Hold PWR_ON low for this long to power the module on. The 9604 needs 0.1 to 0.9 s
+#define IRIDIUM_9604_RESET_PULSE_PERIOD 200 ///< Hold RESET_N low for this long to reset / reboot the module (abrupt software reset). The 9604 needs at least 100 ms
+#define IRIDIUM_9604_EMERGENCY_SHUTDOWN_PULSE_PERIOD 20000 ///< Hold PWR_ON low for this long to perform an abrupt emergency hardware shutdown. The 9604 needs at least 17 s
 #define IRIDIUM_9604_POWER_OFF_TIMEOUT 40000 ///< Datasheet says 40 seconds...
 #define IRIDIUM_9604_IP_CONNECT_TIMEOUT 130000 ///< Timeout (ms).
 #define IRIDIUM_9604_POLL_DELAY 1 ///< The poll delay (ms).
@@ -694,6 +695,15 @@ typedef struct
   int mtLength;  ///< \<MT length\>: length in bytes of the received MT message. 0 if none
   int mtQueued;  ///< \<MT queued\>: count of MT messages waiting at the gateway
 } IRIDIUM_9604_sbd_session_t;
+
+/**
+ * @brief The PWR_ON / RESET_N pin write callback - see setPowerOnPinWriteCallback() and setResetPinWriteCallback().
+ *
+ * state is the level the 9604's pin should see: false = pull the pin low (assert it); true = release the pin
+ * (it is pulled high by the module's internal pull-up). E.g. on the SparkFun RockBLOCK 9604 Shield, a TCA9555
+ * port expander pin drives a FET which pulls the 9604 pin low, so the callback writes !state to the expander pin.
+ */
+typedef void (*IRIDIUM_9604_pin_write_callback_t)(bool state);
 
 /**
  * @brief The SBD session callback - see setSBDCallback()

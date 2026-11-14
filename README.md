@@ -87,6 +87,34 @@ extern "C" void app_main(void)
 
 On ESP-IDF, text values (`sfe_string_t`) are `std::string` and IP addresses (`sfe_ip_address_t`) are `SfeIPAddress`. On Arduino they are `String` and `IPAddress`. Debug messages go to `stdout` by default: `myModule.enableDebugging()`. All of the Arduino examples have ESP-IDF versions in [idf_examples](./idf_examples).
 
+## PWR_ON and RESET_N
+
+The 9604 PWR_ON and RESET_N inputs are active low, with internal pull-ups. They must not be driven high by an external device (PWR_ON's absolute maximum input is 1.65 V). If they are connected to GPIO pins, pass the pins to the constructor - `SFE_IRIDIUM_9604 myModule(powerPin, resetPin);` - and the library pulls them low and releases them (makes them inputs). Use `invertPowerPin(true)` if PWR_ON is driven through an inverting FET.
+
+If the pins are not connected directly to GPIO pins, use `setPowerOnPinWriteCallback()` and `setResetPinWriteCallback()` to provide your own write functions: `void callback(bool state)`. `state` is the level the 9604 pin should see: `false` = pull it low (assert it); `true` = release it. The callbacks are used by `modulePowerOn()`, `hwReset()` (RESET_N low for 200 ms: reset / reboot) and `hwEmergencyShutdown()` (PWR_ON low for 20 s), and by `begin()` if it needs to power-cycle the module.
+
+### SparkFun RockBLOCK 9604 Shield
+
+On the Shield, PWR_ON and RESET_N are driven through a TCA9555 I2C port expander (address 0x20):
+
+| TCA9555 | Net | Function |
+| --- | --- | --- |
+| P1_1 | RB_PWR_ON_IN | High pulls the 9604 PWR_ON low (FET on the RockBLOCK) |
+| P1_2 | RB_RESET | High pulls the RockBLOCK ~MR low (FET on the Shield). The RockBLOCK TPS3808 supervisor then holds RESET_N low (plus ~300 ms) |
+| P1_6 | RB_ISO | The ~OE input of the 74CBTLV1G125 bus switches which connect the RockBLOCK serial and Network Available signals to the ESP32-S3. Your code must enable these (drive RB_ISO low) before calling `begin()` |
+
+So the callbacks invert `state`. For example (using your preferred TCA9555 library):
+
+```
+void powerOnPinWrite(bool state) { expander.digitalWrite(PIN_P1_1, !state); } // High = PWR_ON low
+void resetPinWrite(bool state) { expander.digitalWrite(PIN_P1_2, !state); }   // High = RESET_N low
+...
+SFE_IRIDIUM_9604 myModule; // No GPIO pins
+...
+myModule.setPowerOnPinWriteCallback(&powerOnPinWrite);
+myModule.setResetPinWriteCallback(&resetPinWrite);
+```
+
 ## Library structure
 
 The library is based on the [SparkFun u-blox SARA-R5 Arduino Library](https://github.com/sparkfun/SparkFun_u-blox_SARA-R5_Arduino_Library) v1.1.12, restructured following the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) library so that it builds for both Arduino and ESP-IDF. The SARA-R5 methods are all still available - without the SARA-R5 name: e.g. `SARA_R5_SUCCESS` is now `IRIDIUM_9604_SUCCESS`.
