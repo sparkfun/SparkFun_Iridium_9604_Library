@@ -401,6 +401,9 @@ static void freezeAndPoll(const char *message)
 
 extern "C" void app_main(void)
 {
+    // Give the native USB serial port time to (re)connect, so the console does not miss the first messages
+    vTaskDelay(pdMS_TO_TICKS(1000));
+
     for (int i = 0; i < numConnections; i++) // Reset the ping and pong counts
     {
         pingCount[i] = 0;

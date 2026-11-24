@@ -212,6 +212,9 @@ static void svBeamCoordinates(IRIDIUM_9604_sv_beam_coords_t coords)
 
 extern "C" void app_main(void)
 {
+    // Give the native USB serial port time to (re)connect, so the console does not miss the first messages
+    vTaskDelay(pdMS_TO_TICKS(1000));
+
     printf("Iridium 9604 Example\n");
     waitForKey();
 

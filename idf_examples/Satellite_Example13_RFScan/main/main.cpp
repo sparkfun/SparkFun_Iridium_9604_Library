@@ -204,6 +204,9 @@ static int16_t results[IRIDIUM_9604_RFSCAN_NUM_CHANNELS]; // The RSSI results: 1
 
 extern "C" void app_main(void)
 {
+    // Give the native USB serial port time to (re)connect, so the console does not miss the first messages
+    vTaskDelay(pdMS_TO_TICKS(1000));
+
     printf("Iridium 9604 Example\n");
     printf("WARNING: AT+RFSCAN puts the module into a test mode. The module is reset afterwards.\n");
     waitForKey();
