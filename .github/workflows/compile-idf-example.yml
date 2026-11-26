@@ -37,13 +37,13 @@ jobs:
           - Satellite_Example6_SendReceive
 
     steps:
-      # Check out into a folder called sparkfun_iridium_9604 - the name of the component.
+      # Check out into a folder called sparkfun_iridium_9604_library - the name of the component.
       # The example's main/idf_component.yml finds the component with override_path: "../../../"
       # (ESP-IDF uses the directory name as the component name)
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          path: sparkfun_iridium_9604
+          path: sparkfun_iridium_9604_library
 
       - name: Branch name
         run: echo running on branch ${GITHUB_REF##*/}
@@ -55,6 +55,6 @@ jobs:
           git config --global --add safe.directory '*'
           # Set up the ESP-IDF environment (the container's entrypoint does not run in a GitHub Actions job)
           . $IDF_PATH/export.sh
-          cd sparkfun_iridium_9604/idf_examples/${{ matrix.example }}
+          cd sparkfun_iridium_9604_library/idf_examples/${{ matrix.example }}
           idf.py set-target ${{ matrix.target }}
           idf.py build

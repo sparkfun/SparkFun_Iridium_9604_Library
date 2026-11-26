@@ -53,11 +53,11 @@ Add the component to your project's `main/idf_component.yml`:
 
 ```
 dependencies:
-  sparkfun/sparkfun_iridium_9604:
+  sparkfun/sparkfun_iridium_9604_library:
     version: "*"
 ```
 
-Or clone this repository into your project's `components` folder - in a folder called `sparkfun_iridium_9604`. (ESP-IDF uses the directory name as the component name.) ESP-IDF v5.3 or later is required.
+Or clone this repository into your project's `components` folder - in a folder called `sparkfun_iridium_9604_library`. (ESP-IDF uses the directory name as the component name.) ESP-IDF v5.3 or later is required.
 
 ```
 #include "driver/uart.h"

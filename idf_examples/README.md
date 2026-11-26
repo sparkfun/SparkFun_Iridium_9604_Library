@@ -13,20 +13,25 @@ idf.py -p PORT flash monitor
 
 Each example's `main/idf_component.yml` pulls in the library with `override_path: "../../../"`, so it builds against the library in this repository. (`override_path` is removed automatically when an example is downloaded from the ESP-IDF Component Registry.) Each example's `sdkconfig.defaults` sets `CONFIG_FREERTOS_HZ=1000`. This is recommended: it makes the library's short (1ms) delays true sleeps.
 
-**Important:** ESP-IDF uses the directory name as the component name. The component is called `sparkfun_iridium_9604`, so the folder containing this repository must be called `sparkfun_iridium_9604` (all lower case) when you build these examples. Otherwise the build fails with: `Failed to resolve component 'sparkfun__sparkfun_iridium_9604' required by component 'main': unknown name`. If you cloned the repo, the folder is called `SparkFun_Iridium_9604_Library`; the Arduino Library Manager calls it `SparkFun_Iridium_9604`. Clone it again into a folder with the lower-case name, or rename it. To clone it:
+**Important:** ESP-IDF uses the directory name as the component name. The component is called `sparkfun_iridium_9604_library`, so the folder containing this repository must be called `sparkfun_iridium_9604_library` (all lower case) when you build these examples. Otherwise the build fails with: `Failed to resolve component 'sparkfun__sparkfun_iridium_9604_library' required by component 'main': unknown name`. If you cloned the repo, the folder is called `SparkFun_Iridium_9604_Library`; the Arduino Library Manager calls it `SparkFun_Iridium_9604`. Clone it again into a folder with the lower-case name, or rename it. To clone it:
 
 ```
-git clone https://github.com/sparkfun/SparkFun_Iridium_9604_Library.git sparkfun_iridium_9604
+git clone https://github.com/sparkfun/SparkFun_Iridium_9604_Library.git sparkfun_iridium_9604_library
 ```
 
-Or, to rename it on Windows (use `SparkFun_Iridium_9604` as the first name if the Library Manager installed it):
+Or, to rename it on Windows. If you cloned the repo, the new name differs from the old one only in case, so it takes two steps (via a temporary name):
 
 ```
 cd C:\Users\<you>\Documents\Arduino\libraries
-Rename-Item SparkFun_Iridium_9604_Library sparkfun_iridium_9604
+Rename-Item SparkFun_Iridium_9604_Library sparkfun_iridium_9604_library_tmp
+Rename-Item sparkfun_iridium_9604_library_tmp sparkfun_iridium_9604_library
 ```
 
-(Windows needs two steps, via a temporary name, only when the new name differs from the old one just in case - as it does for some other SparkFun libraries. Here the name changes too, so one step is enough.)
+If the Library Manager installed it (as `SparkFun_Iridium_9604`), one step is enough:
+
+```
+Rename-Item SparkFun_Iridium_9604 sparkfun_iridium_9604_library
+```
 
 The Arduino IDE does not mind the lower-case name. This only affects building the examples from this repository: when you add the component from the Component Registry (`idf.py add-dependency`), the Component Manager names the folder for you.
 
