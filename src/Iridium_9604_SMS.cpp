@@ -193,6 +193,12 @@ IRIDIUM_9604_error_t DevIridium9604::readSMSmessage(int location, sfe_string_t *
       }
       // Search to the next quote
       searchPtr = strchr(++searchPtr, '\"');
+      if (searchPtr == nullptr)
+      {
+        free(command);
+        free(response);
+        return IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
+      }
       pointer = 0;
       while ((*(++searchPtr) != '\"') && (*searchPtr != '\0') && (pointer < 24))
       {
@@ -205,11 +211,19 @@ IRIDIUM_9604_error_t DevIridium9604::readSMSmessage(int location, sfe_string_t *
         free(response);
         return IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
       }
-      // Skip two commas
+      // Skip two commas, then search to the next quote. (Check each step: the SARA-R5 library did not, so an
+      // unexpected response could dereference a null pointer)
       searchPtr = strchr(++searchPtr, ',');
-      searchPtr = strchr(++searchPtr, ',');
-      // Search to the next quote
-      searchPtr = strchr(++searchPtr, '\"');
+      if (searchPtr != nullptr)
+        searchPtr = strchr(++searchPtr, ',');
+      if (searchPtr != nullptr)
+        searchPtr = strchr(++searchPtr, '\"');
+      if (searchPtr == nullptr)
+      {
+        free(command);
+        free(response);
+        return IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
+      }
       pointer = 0;
       while ((*(++searchPtr) != '\"') && (*searchPtr != '\0') && (pointer < 24))
       {
@@ -222,20 +236,35 @@ IRIDIUM_9604_error_t DevIridium9604::readSMSmessage(int location, sfe_string_t *
         free(response);
         return IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
       }
-      // Search to the next new line
+      // The message text starts on the next line and runs up to the final "OK". It can contain new lines: the SARA-R5
+      // library stopped at the first CR or LF, losing the rest of a multi-line message (seen on the Iridium 9604 with an
+      // operator message which contained a blank line). Copy everything up to the final result code, and remove the
+      // trailing CR / LF characters
       searchPtr = strchr(++searchPtr, '\n');
-      pointer = 0;
-      while ((*(++searchPtr) != '\r') && (*searchPtr != '\n') && (*searchPtr != '\0') && (pointer < 512))
+      char *textEnd = nullptr;
+      if (searchPtr != nullptr)
       {
-        *message += *(searchPtr);
-        pointer++;
+        searchPtr++; // First character of the text
+        // Find the last "\nOK" - the final result code
+        for (char *okPtr = strstr(searchPtr, "\nOK"); okPtr != nullptr; okPtr = strstr(okPtr + 1, "\nOK"))
+          textEnd = okPtr;
       }
-      if ((*searchPtr == '\0') || (pointer == 512))
+      if ((searchPtr == nullptr) || (textEnd == nullptr))
       {
         free(command);
         free(response);
         return IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
       }
+      while ((textEnd > searchPtr) && ((*(textEnd - 1) == '\r') || (*(textEnd - 1) == '\n')))
+        textEnd--;
+      if ((textEnd - searchPtr) > 512)
+      {
+        free(command);
+        free(response);
+        return IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
+      }
+      while (searchPtr < textEnd)
+        *message += *(searchPtr++);
     }
     else
     {

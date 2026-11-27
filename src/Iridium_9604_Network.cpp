@@ -522,6 +522,25 @@ IRIDIUM_9604_error_t DevIridium9604::enterPPP(uint8_t cid, char dialing_type_cha
   return err;
 }
 
+// Parse a quoted string at *p: "...". Copies up to destSize - 1 characters (truncating longer strings) and
+// null-terminates dest. On success, *p points to the character after the closing quote. The string can be empty
+static bool parseQuotedString(char **p, char *dest, size_t destSize)
+{
+  if ((p == nullptr) || (*p == nullptr) || (**p != '"') || (dest == nullptr) || (destSize == 0))
+    return false;
+  char *start = *p + 1;
+  char *end = strchr(start, '"');
+  if (end == nullptr)
+    return false;
+  size_t len = (size_t)(end - start);
+  if (len > destSize - 1)
+    len = destSize - 1;
+  memcpy(dest, start, len);
+  dest[len] = '\0';
+  *p = end + 1;
+  return true;
+}
+
 uint8_t DevIridium9604::getOperators(struct operator_stats *opRet, int maxOps)
 {
   IRIDIUM_9604_error_t err;
@@ -579,9 +598,29 @@ uint8_t DevIridium9604::getOperators(struct operator_stats *opRet, int maxOps)
       if (opEnd == nullptr)
         break;
 
-      int sscanRead = sscanf(opBegin, "(%d,\"%[^\"]\",\"%[^\"]\",\"%lu\",%d)%*s",
-                             &stat, longOp, shortOp, &numOp, &act);
-      if (sscanRead == 5)
+      // Parse (<stat>,"<long>","<short>","<numeric>",<AcT>). The names can be empty: the Iridium 9604 returns
+      // e.g. (0,"","","23432",7) for a network it has no name for. (The SARA-R5 library used sscanf with %[^"],
+      // which does not match an empty string - so the scan stopped at the first unnamed network - and did not
+      // limit the name lengths.) Names longer than the buffers are truncated
+      bool parsed = false;
+      char *p = opBegin + 1;
+      char *endPtr;
+      stat = (int)strtol(p, &endPtr, 10);
+      if ((endPtr != p) && (*endPtr == ','))
+      {
+        char numeric[16];
+        p = endPtr + 1;
+        bool ok = parseQuotedString(&p, longOp, sizeof(longOp)) && (*p++ == ',');
+        ok = ok && parseQuotedString(&p, shortOp, sizeof(shortOp)) && (*p++ == ',');
+        ok = ok && parseQuotedString(&p, numeric, sizeof(numeric)) && (*p++ == ',');
+        if (ok)
+        {
+          numOp = strtoul(numeric, nullptr, 10);
+          act = (int)strtol(p, &endPtr, 10);
+          parsed = (endPtr != p) && (endPtr <= opEnd);
+        }
+      }
+      if (parsed)
       {
         opRet[op].stat = stat;
         opRet[op].longOp = (sfe_string_t)(longOp);

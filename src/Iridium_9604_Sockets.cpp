@@ -118,17 +118,18 @@ IRIDIUM_9604_error_t DevIridium9604::socketClose(int socket, unsigned long timeo
     free(command);
     return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
   }
-  // if timeout is short, close asynchronously and don't wait for socket closure (we will get the URC later)
-  // this will make sure the AT command parser is not confused during init()
-  const char* format = (IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT == timeout) ? "%s=%d,1" : "%s=%d";
-  sprintf(command, format, IRIDIUM_9604_CLOSE_SOCKET, socket);
+  // The SARA-R5 library closed the socket asynchronously (AT+USOCL=<socket>,1) when the timeout was short (during
+  // init()). The Iridium 9604 does not support the <async_close> parameter: AT+USOCL=<socket>,1 returns
+  // "+CME ERROR: operation not supported" (9604 AT manual, +USOCL notes). Always close synchronously
+  sprintf(command, "%s=%d", IRIDIUM_9604_CLOSE_SOCKET, socket);
 
   err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, response, timeout);
 
   if ((err != IRIDIUM_9604_ERROR_SUCCESS) && (_printDebug == true))
   {
+    int socketError = socketGetLastError(); // Read the error first, so its debug messages are not mixed into this one
     debugPrint("socketClose: Error: ");
-    debugPrintln(socketGetLastError());
+    debugPrintln(socketError);
   }
 
   free(command);

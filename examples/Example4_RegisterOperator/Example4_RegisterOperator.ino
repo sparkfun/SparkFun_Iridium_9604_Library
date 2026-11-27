@@ -239,7 +239,7 @@ void setup()
     }
     
     // Wait for user to press button before initiating network scan.
-    Serial.println(F("Press any key scan for networks.."));
+    Serial.println(F("Press any key to scan for networks.."));
     serialWait();
 
     Serial.println(F("Scanning for networks...this may take up to 3 minutes\r\n"));
