@@ -613,13 +613,11 @@ IRIDIUM_9604_error_t DevIridium9604::mqttPublishTextMsg(const sfe_string_t& topi
 
   sprintf(command, "%s=%d,%u,%u,0,\"%s\",\"%s\"", IRIDIUM_9604_MQTT_COMMAND, IRIDIUM_9604_MQTT_COMMAND_PUBLISH, qos, (retain ? 1:0), topic.c_str(), sanitized_msg);
 
-  sendCommand(command, true);
-  err = waitForResponse(IRIDIUM_9604_RESPONSE_MORE, IRIDIUM_9604_RESPONSE_ERROR, IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
-  if (err == IRIDIUM_9604_ERROR_SUCCESS)
-  {
-    sendCommand(msg, false);
-    err = waitForResponse(IRIDIUM_9604_RESPONSE_OK, IRIDIUM_9604_RESPONSE_ERROR, IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
-  }
+  // The message is part of the command: AT+UMQTTC=2,<QoS>,<retain>,<hex_mode>,<topic_name>,<pub_msg> -> OK.
+  // There is no ">" prompt (9604 AT manual, +UMQTTC). (The SARA-R5 library waited for a ">" and then sent the
+  // message again. On the 9604 that wait timed out, after the module had already returned OK and published the
+  // message, so the method returned an error.) The +UUMQTTC: 2,<result> URC follows
+  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr, IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
 
   free(command);
   return err;

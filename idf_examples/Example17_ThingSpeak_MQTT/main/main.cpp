@@ -274,6 +274,15 @@ extern "C" void app_main(void)
     // Set up the MQTT command callback
     myModule.setMQTTCommandCallback(processMQTTcommandResult);
 
+    // If the ESP32 is reset, the 9604 keeps running - and stays logged in to the MQTT broker. While it is logged in,
+    // the MQTT settings can not be changed ("+CME ERROR: operation not allowed"). So log out first.
+    // (If the module is not logged in, disconnectMQTT returns an error. That is OK)
+    if (myModule.disconnectMQTT() == IRIDIUM_9604_SUCCESS)
+    {
+        printf("Logging out of the previous MQTT session\n");
+        pollFor(200); // Wait ~2 seconds for the logout result (+UUMQTTC: 0,1)
+    }
+
     // Disable the security profile
     myModule.setMQTTsecure(false);
 

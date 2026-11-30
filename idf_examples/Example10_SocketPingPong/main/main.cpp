@@ -320,7 +320,7 @@ static void connectToNetwork(void)
     printf("Iridium 9604 Example\n");
     waitForKey("Press any key to begin");
 
-    myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
+    // myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
 
     beginModule(myModule);
     selectRAT(myModule, IRIDIUM_9604_RAT_LTE_CAT_M1);

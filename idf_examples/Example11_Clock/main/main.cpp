@@ -10,7 +10,7 @@
  *
  * ESP-IDF version of the Arduino example Example11_Clock.ino
  *
- * This example reads the module's real time clock (AT+CCLK) once per second.
+ * This example reads the module's real time clock (AT+CCLK) once, and prints it as a string and as separate values.
  *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
