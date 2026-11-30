@@ -1,6 +1,6 @@
-# Example13_SetClockWithNTP
+# Example12_SetClockWithNTP
 
-ESP-IDF version of the Arduino example [Example13_SetClockWithNTP.ino](../../examples/Example13_SetClockWithNTP/Example13_SetClockWithNTP.ino).
+ESP-IDF version of the Arduino example [Example12_SetClockWithNTP.ino](../../examples/Example12_SetClockWithNTP/Example12_SetClockWithNTP.ino).
 
 This example uses an NTP server to set the module's real time clock.
 This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.

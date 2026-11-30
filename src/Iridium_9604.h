@@ -1660,7 +1660,11 @@ public:
    * @brief Power the GNSS on with the chosen aiding mode and GNSS systems (AT+UGPS=1,\<aid_mode\>,\<GNSS_systems\>).
    *
    * Unlike gpsPower(), this changes the aiding mode and systems if the GNSS is already on. (The aiding mode can be
-   * changed without powering off the GNSS.) Does nothing if the GNSS is already on with the same aiding mode and systems.
+   * changed without powering off the GNSS. If only the systems are changing, the GNSS is powered off and on again: the
+   * module does not allow that while the GNSS is on.) Does nothing if the GNSS is already on with the same aiding mode and systems.
+   * (The module may add QZSS L1S (256) itself: it is ignored in that check, unless requested.)
+   * Note: the u-blox M10 can track up to four major GNSS, but (firmware SPG 5.10) GLONASS and BeiDou B1I can not be
+   * used together. If the combination is not supported, the module selects its own. Check with gpsGetState().
    *
    * @param gnss_aiding The aiding mode: IRIDIUM_9604_gnss_aiding_mode_t values added together (cast the sum).
    * @param gnss_sys The GNSS systems: IRIDIUM_9604_gnss_system_t values added together (cast the sum).

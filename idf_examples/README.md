@@ -82,15 +82,15 @@ The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only o
 | Example10_SocketPingPong_MultipleTCP | As Example10, using 5 TCP sockets | Base port |
 | Example10_SocketPingPong_MultipleUDP | Ping-pong with the UDP echo server in `Utils`, using 5 UDP sockets | Base port |
 | Example11_Clock | Reads the module clock | |
-| Example12_AssistNowOnline | AssistNow Live Orbits with Thingstream Zero Touch Provisioning (ZTP): gets the chipcode, downloads the data over HTTPS and sends it to the internal GNSS (+UGUBX). Prints the Time To First Fix | ZTP token |
-| Example13_SetClockWithNTP | Sets the module clock from an NTP server, using a UDP socket | NTP server |
-| Example14_AssistNowOffline | Sets the clock with NTP; the module downloads an AssistNow Offline file (+UGAOS=2) and loads it into its internal GNSS (+UGPS=1,2). Prints the Time To First Fix | AssistNow token |
+| Example12_SetClockWithNTP | Sets the module clock from an NTP server, using a UDP socket | NTP server |
+| Example13_AssistNowOnline | AssistNow Live Orbits with Thingstream Zero Touch Provisioning (ZTP): gets the chipcode, downloads the data over HTTPS and sends it to the internal GNSS (+UGUBX). Prints the Time To First Fix | ZTP token |
+| Example14_AssistNowOffline | AssistNow Predictive Orbits (the replacement for AssistNow Offline) with Thingstream ZTP: sets the clock with NTP, downloads 3 days of data into the module file system (kept for later days), sends the time, the almanac and today's UBX-MGA-ANO messages to the internal GNSS (+UGUBX). Prints the Time To First Fix | ZTP token |
 | Example15_GNSS_NTRIP_Caster_With_Callbacks | NTRIP client: pushes RTCM corrections from a caster to an external u-blox RTK GNSS (I2C). Uses socket and GNSS callbacks | Caster, mount point, credentials, I2C pins |
 | Example16_GNSS_NTRIP_Caster__Polling | As Example15, using polling | Caster, mount point, credentials, I2C pins |
 | Example17_ThingSpeak_MQTT | Publishes to, and subscribes to, a ThingSpeak channel using MQTT | MQTT credentials, channel ID |
 | Example18_PassThru | Selects LTE Cat M1, then passes characters between the console and the module, so you can type AT commands | |
 
-Examples 12 and 14 use the GNSS built-in to the Iridium 9604. Examples 15 and 16 need an external u-blox RTK GNSS (e.g. ZED-F9P) connected via I2C, and use the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) component (`sparkfun/sparkfun_u-blox_gnss_v4` in `main/idf_component.yml`). The Iridium 9604 and GNSS v4 libraries both have an `nmeaMessage` class: the Iridium 9604 one is inside namespace `SparkFun_Iridium_9604`; use `::nmeaMessage` for the GNSS v4 one.
+Examples 13 and 14 use the GNSS built-in to the Iridium 9604. Examples 15 and 16 need an external u-blox RTK GNSS (e.g. ZED-F9P) connected via I2C, and use the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) component (`sparkfun/sparkfun_u-blox_gnss_v4` in `main/idf_component.yml`). The Iridium 9604 and GNSS v4 libraries both have an `nmeaMessage` class: the Iridium 9604 one is inside namespace `SparkFun_Iridium_9604`; use `::nmeaMessage` for the GNSS v4 one.
 
 ## NMEA examples
 
@@ -112,7 +112,7 @@ The Iridium 9604 contains a u-blox M10 GNSS. AT+UGUBX sends a UBX message to it 
 | --- | --- | --- |
 | GNSS_Example1_UBXMONVER | Polls UBX-MON-VER with `sendUBXmessage()` (AT+UGUBX). Prints the GNSS software and hardware versions (e.g. M10) and the extension strings: firmware version, protocol version and GNSS systems | |
 
-Example12 uses Thingstream Zero Touch Provisioning (ZTP) and AssistNow Live Orbits: the legacy token-based AssistNow Online and Offline services reached End of Maintenance and End of Support on May 31st 2026. Example14 uses the module's built-in (legacy) AssistNow Offline client: `gpsAidingServerConf()` (AT+UGSRV), `gpsSetAiding()` (AT+UGPS=1,aid,systems), `gpsRequestAiding()` (AT+UGAOS) and `setGNSSAidingIndication()` / `setGNSSAidingCallback()` (AT+UGIND / +UUGIND). Example15 and Example16 need an external RTK GNSS: the M10's firmware does not support RTCM corrections.
+Example13 uses Thingstream Zero Touch Provisioning (ZTP) and AssistNow Live Orbits: the legacy token-based AssistNow Online and Offline services reached End of Maintenance and End of Support on May 31st 2026. ZTP returns a "chipcode": credentials which are unique to the GNSS. Example13 runs ZTP every time, but it is beneficial to save the chipcode and repeat ZTP only if the AssistNow data request fails. The chipcode is a credential: save it securely, e.g. in encrypted NVS on the ESP32 (Preferences on Arduino-ESP32), not in plain text. Example14 uses ZTP and AssistNow Predictive Orbits (the replacement for AssistNow Offline: free, up to 14 days, GPS, Galileo and GLONASS). The library also supports the module's built-in (legacy, token-based) AssistNow client: `gpsAidingServerConf()` (AT+UGSRV), `gpsSetAiding()` (AT+UGPS=1,aid,systems), `gpsRequestAiding()` (AT+UGAOS) and `setGNSSAidingIndication()` / `setGNSSAidingCallback()` (AT+UGIND / +UUGIND). Example15 and Example16 need an external RTK GNSS: the M10's firmware does not support RTCM corrections.
 
 ## Satellite examples
 

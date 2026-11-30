@@ -45,7 +45,7 @@ On ESP32, if you need non-default serial pins, call `Serial1.begin(baud, SERIAL_
 
 The library uses `<vector>`, so it does not build on the standard AVR (Uno / Mega) boards.
 
-Examples 12 and 14 use the AssistNow aiding built-in to the Iridium 9604's u-blox M10 GNSS. Examples 15 and 16 need the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) library and an external u-blox RTK GNSS module (e.g. ZED-F9P) connected via I2C: the M10's firmware does not support RTCM corrections.
+Examples 13 and 14 use the AssistNow aiding built-in to the Iridium 9604's u-blox M10 GNSS. Examples 15 and 16 need the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) library and an external u-blox RTK GNSS module (e.g. ZED-F9P) connected via I2C: the M10's firmware does not support RTCM corrections.
 
 ## Using the library with the Espressif ESP-IDF
 

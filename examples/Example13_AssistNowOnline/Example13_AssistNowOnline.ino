@@ -20,13 +20,20 @@
  *   * Sends them, with your ZTP token, to Thingstream (HTTPS POST: AT+UHTTPC). Thingstream returns the chipcode and the
  *     AssistNow service URL
  *   * Requests the AssistNow Live Orbits data (HTTPS GET). The data is stored in the module's file system
- *   * Restarts the GNSS, enables the MGA-ACKs, and sends the AssistNow data (UBX-MGA messages) to it (AT+UGUBX)
+ *   * Restarts the GNSS and sends the AssistNow data (UBX-MGA messages) to it (AT+UGUBX)
+ *   * Polls UBX-NAV-ORB and prints how many satellites have ephemeris and almanac data (and how many from AssistNow)
  *   * Polls UBX-NAV-STATUS and prints the Time To First Fix (TTFF)
  *
  * Set useAssistNow to false to see how long the first fix takes without AssistNow.
  *
  * Live Orbits is a premium service. A Developer device can make 300 requests per month.
  * For privacy and security, this example does not print the position, the GNSS unique ID, the token or the chipcode.
+ * (But the debug output - enableDebugging() - does include the GNSS unique ID and the chipcode.)
+ *
+ * The chipcode: this example runs ZTP every time, which is allowed. But the chipcode does not change: it is unique to
+ * this GNSS. Saving it - and repeating ZTP only if the AssistNow data request fails - saves ~6 seconds and a request.
+ * The chipcode is a credential: save it securely, e.g. in encrypted NVS on the ESP32 (nvs_flash with NVS encryption;
+ * Preferences on Arduino-ESP32). Do not save it in plain text, e.g. in the module's file system.
  * Note: this example does not validate the servers' certificates. For production, import the root CA certificate
  * (AT+USECMNG) and enable certificate validation in the security profile.
  *
@@ -106,17 +113,19 @@ void freeze(const char *message)
 const bool useAssistNow = true; // Set this to false to see how long the first fix takes without AssistNow
 const bool coldStart = false;   // Set this to true to cold-start the GNSS with UBX-CFG-RST. (See the note below)
 
-// The GNSS systems to use. Cast the sum
-const IRIDIUM_9604_gnss_system_t gnssSystems = (IRIDIUM_9604_gnss_system_t)(GNSS_SYSTEM_GPS | GNSS_SYSTEM_SBAS | GNSS_SYSTEM_GALILEO | GNSS_SYSTEM_BEIDOU | GNSS_SYSTEM_QZSS | GNSS_SYSTEM_GLONASS);
+// The GNSS systems to use: the M10 default - GPS, SBAS, Galileo, BeiDou B1I and QZSS. Cast the sum.
+// The M10 can track up to four major GNSS at once, but (firmware SPG 5.10) GLONASS L1OF and BeiDou B1I can not be used
+// together. If the combination is not supported, the module selects its own: check with AT+UGPS? or gpsGetState()
+const IRIDIUM_9604_gnss_system_t gnssSystems = (IRIDIUM_9604_gnss_system_t)(GNSS_SYSTEM_GPS | GNSS_SYSTEM_SBAS | GNSS_SYSTEM_GALILEO | GNSS_SYSTEM_BEIDOU | GNSS_SYSTEM_QZSS);
 
 // Thingstream Zero Touch Provisioning (ZTP) for AssistNow
 static const char ztpServer[] = "api.thingstream.io";
 static const char ztpPath[] = "/ztp/assistnow/credentials";
 
-// The AssistNow Live Orbits request: live orbits, ionosphere, SV health and almanac, for GPS, Galileo, GLONASS, BeiDou and QZSS
-// (Commas are URL-encoded as %2C)
+// The AssistNow Live Orbits request: live orbits, ionosphere, SV health and almanac, for GPS, Galileo, BeiDou and QZSS
+// (the same systems as gnssSystems). Commas are URL-encoded as %2C
 static const char liveOrbitsData[] = "ulorb_l1%2Cukion%2Cusvht%2Cualm";
-static const char liveOrbitsGNSS[] = "gps%2Cgal%2Cglo%2Cbds%2Cqzss";
+static const char liveOrbitsGNSS[] = "gps%2Cgal%2Cbds%2Cqzss";
 
 // The files in the module's file system
 static const char ztpRequestFile[] = "ztp_request.json";
@@ -131,13 +140,11 @@ static const int securityProfile = 0; // The security (TLS) profile
 
 static const uint8_t UBX_CLASS_NAV = 0x01;
 static const uint8_t UBX_NAV_STATUS = 0x03;
+static const uint8_t UBX_NAV_ORB = 0x34;
 static const uint8_t UBX_CLASS_CFG = 0x06;
 static const uint8_t UBX_CFG_RST = 0x04;
-static const uint8_t UBX_CFG_VALSET = 0x8A;
 static const uint8_t UBX_CLASS_MON = 0x0A;
 static const uint8_t UBX_MON_VER = 0x04;
-static const uint8_t UBX_CLASS_MGA = 0x13;
-static const uint8_t UBX_MGA_ACK = 0x60;
 static const uint8_t UBX_CLASS_SEC = 0x27;
 static const uint8_t UBX_SEC_UNIQID = 0x03;
 
@@ -460,11 +467,12 @@ static bool getLiveOrbits(const char *chipcode, const char *serviceUrl)
   return (err == IRIDIUM_9604_SUCCESS) && waitForHTTPResult(60000);
 }
 
-// Send the AssistNow data (UBX-MGA messages) to the GNSS, one message at a time. Count the MGA-ACKs
+// Send the AssistNow data (UBX-MGA messages) to the GNSS, one message at a time.
+// Note: +UGUBX returns "no message" for each one. The GNSS's UBX-MGA-ACK messages are not passed back by the module,
+// so the result is checked with UBX-NAV-ORB instead (see printOrbitDatabase)
 static void pushAssistNowData(const uint8_t *data, size_t dataLen)
 {
-  size_t numMessages = 0, numAccepted = 0, numRejected = 0, numNoAck = 0;
-  char ackHex[128];
+  size_t numMessages = 0, numFailed = 0;
   unsigned long start = millis();
 
   size_t offset = 0;
@@ -480,19 +488,10 @@ static void pushAssistNowData(const uint8_t *data, size_t dataLen)
     if (hex == nullptr)
       break;
     bytesToHex(&data[offset], msgLen, hex, true);
-    IRIDIUM_9604_error_t err = myModule.sendUBX(hex, ackHex, sizeof(ackHex));
+    if (myModule.sendUBX(hex) != IRIDIUM_9604_SUCCESS)
+      numFailed++;
     free(hex);
     numMessages++;
-    // UBX-MGA-ACK-DATA0: B5 62 13 60 08 00, then type (1 = accepted), version, infoCode, msgId, msgPayloadStart[4]
-    if ((err == IRIDIUM_9604_SUCCESS) && (strncmp(ackHex, "B5621360", 8) == 0) && (strlen(ackHex) >= 14))
-    {
-      if (strncmp(&ackHex[12], "01", 2) == 0)
-        numAccepted++;
-      else
-        numRejected++;
-    }
-    else
-      numNoAck++;
     if ((numMessages % 25) == 0)
     {
       myPrintf("  %u messages sent\n", (unsigned)numMessages);
@@ -500,8 +499,49 @@ static void pushAssistNowData(const uint8_t *data, size_t dataLen)
     offset += msgLen;
   }
   unsigned long ms = millis() - start;
-  myPrintf("Sent %u MGA messages in %lu.%lu seconds: %u accepted, %u rejected, %u with no MGA-ACK\n", (unsigned)numMessages,
-      ms / 1000, (ms % 1000) / 100, (unsigned)numAccepted, (unsigned)numRejected, (unsigned)numNoAck);
+  myPrintf("Sent %u MGA messages in %lu.%lu seconds (%u failed)\n", (unsigned)numMessages, ms / 1000, (ms % 1000) / 100, (unsigned)numFailed);
+}
+
+// Poll UBX-NAV-ORB and print, for each GNSS, how many satellites have usable ephemeris and almanac data - and how many
+// of those came from AssistNow (external aiding)
+static void printOrbitDatabase(void)
+{
+  static uint8_t navOrb[1024];
+  size_t len = pollUBX(UBX_CLASS_NAV, UBX_NAV_ORB, navOrb, sizeof(navOrb));
+  if (len < 16)
+  {
+    myPrintf("Could not poll UBX-NAV-ORB\n");
+    return;
+  }
+  const uint8_t *payload = &navOrb[6];
+  uint8_t numSv = payload[5];
+  const char *gnssNames[] = {"GPS", "SBAS", "Galileo", "BeiDou", "IMES", "QZSS", "GLONASS", "NavIC"};
+  unsigned eph[8] = {0}, ephAided[8] = {0}, alm[8] = {0}, almAided[8] = {0};
+  for (uint8_t i = 0; (i < numSv) && ((size_t)(8 + (i * 6) + 6) <= (len - 8)); i++)
+  {
+    const uint8_t *sv = &payload[8 + (i * 6)];
+    uint8_t gnssId = sv[0];
+    if (gnssId > 7)
+      continue;
+    uint8_t ephUsability = sv[3] & 0x1F, ephSource = sv[3] >> 5; // Usability: 0 = not usable, 31 = unknown
+    uint8_t almUsability = sv[4] & 0x1F, almSource = sv[4] >> 5;  // Source: 1 = GNSS transmission, 2 = external aiding
+    if ((ephUsability > 0) && (ephUsability < 31))
+    {
+      eph[gnssId]++;
+      if (ephSource == 2)
+        ephAided[gnssId]++;
+    }
+    if ((almUsability > 0) && (almUsability < 31))
+    {
+      alm[gnssId]++;
+      if (almSource == 2)
+        almAided[gnssId]++;
+    }
+  }
+  myPrintf("Orbit database (UBX-NAV-ORB): satellites with usable data (from AssistNow)\n");
+  for (int g = 0; g < 8; g++)
+    if ((eph[g] > 0) || (alm[g] > 0))
+      myPrintf("  %-8s ephemeris: %2u (%2u)  almanac: %2u (%2u)\n", gnssNames[g], eph[g], ephAided[g], alm[g], almAided[g]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -595,6 +635,11 @@ void setup()
   if (myModule.gpsSetAiding(GNSS_AIDING_MODE_NONE, gnssSystems) != IRIDIUM_9604_SUCCESS)
     freeze("gpsSetAiding failed! Freezing...");
 
+  // Disable the NMEA messages. (A previous example may have left them enabled.) NMEA URCs arriving during the
+  // file reads would only slow things down. This example uses UBX-NAV-STATUS instead
+  if (myModule.disableAllNMEA() != IRIDIUM_9604_SUCCESS)
+    myPrintf("Warning: disableAllNMEA failed!\n");
+
   // ZTP and the AssistNow data request
   uint8_t *assistNowContents = nullptr; // The AssistNow file contents
   uint8_t *assistNowData = nullptr;     // The MGA messages (after the HTTP header)
@@ -608,7 +653,9 @@ void setup()
       freeze("Could not poll UBX-SEC-UNIQID and UBX-MON-VER! Freezing...");
     myPrintf("GNSS: %s\n", (const char *)&monver[6]); // The software version (NULL-terminated)
 
-    // Get the chipcode. It could be cached: but repeat the ZTP request if the AssistNow data request fails
+    // Get the chipcode. This example runs ZTP every time. The chipcode is unique to this GNSS and does not change:
+    // it is beneficial to save it - securely, e.g. in encrypted NVS - and only repeat ZTP if the AssistNow data
+    // request fails. (See the note at the top of this file)
     static char chipcode[256];
     static char serviceUrl[256];
     if (!getChipcode(chipcode, sizeof(chipcode), serviceUrl, sizeof(serviceUrl)))
@@ -661,18 +708,13 @@ void setup()
 
   if (useAssistNow)
   {
-    // Enable the MGA-ACKs: set CFG-NAVSPG-ACKAIDING (key 0x10110025) to 1 in RAM with UBX-CFG-VALSET
-    const uint8_t ackAiding[] = {0x00, 0x01, 0x00, 0x00, 0x25, 0x00, 0x11, 0x10, 0x01};
-    uint8_t ack[16];
-    size_t ackLen = 0;
-    if ((myModule.sendUBXmessage(UBX_CLASS_CFG, UBX_CFG_VALSET, ackAiding, sizeof(ackAiding), ack, sizeof(ack), &ackLen) != IRIDIUM_9604_SUCCESS) ||
-      (ackLen < 4) || (ack[2] != 0x05) || (ack[3] != 0x01)) // UBX-ACK-ACK
-      myPrintf("Warning: could not enable CFG-NAVSPG-ACKAIDING\n");
-
     myPrintf("Sending the AssistNow data to the GNSS\n");
     pushAssistNowData(assistNowData, assistNowDataLen);
     free(assistNowContents);
   }
+
+  // Check what the GNSS knows
+  printOrbitDatabase();
 
   // Poll UBX-NAV-STATUS once per second. Its ttff field is the Time To First Fix (ms) since the GNSS started.
   // For privacy, the position is not printed

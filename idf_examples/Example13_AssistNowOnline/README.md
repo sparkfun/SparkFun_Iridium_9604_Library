@@ -1,6 +1,6 @@
-# Example12_AssistNowOnline
+# Example13_AssistNowOnline
 
-ESP-IDF version of the Arduino example [Example12_AssistNowOnline.ino](../../examples/Example12_AssistNowOnline/Example12_AssistNowOnline.ino).
+ESP-IDF version of the Arduino example [Example13_AssistNowOnline.ino](../../examples/Example13_AssistNowOnline/Example13_AssistNowOnline.ino).
 
 This example uses Thingstream Zero Touch Provisioning (ZTP) and AssistNow Live Orbits with the Iridium 9604's internal
 u-blox M10 GNSS. It polls UBX-SEC-UNIQID and UBX-MON-VER (AT+UGUBX), sends them with your ZTP token to Thingstream
@@ -10,6 +10,9 @@ prints the Time To First Fix (UBX-NAV-STATUS). Set `useAssistNow` to `false` to 
 The legacy token-based AssistNow Online and Offline services reached End of Maintenance and End of Support on May 31st 2026.
 You need a Thingstream AssistNow Device Profile: its token is your ZTP token. Keep it private.
 For privacy and security, the example does not print the position, the GNSS unique ID, the token or the chipcode.
+The example runs ZTP every time. The chipcode is unique to the GNSS and does not change, so it is beneficial to save it
+and repeat ZTP only if the AssistNow data request fails: this saves ~6 seconds and a request. The chipcode is a credential:
+save it securely, e.g. in encrypted NVS (nvs_flash with NVS encryption), not in plain text.
 It does not validate the servers' certificates: for production, import the root CA certificate and enable validation.
 
 ## Hardware

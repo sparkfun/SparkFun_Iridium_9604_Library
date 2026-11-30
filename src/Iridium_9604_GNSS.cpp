@@ -18,6 +18,7 @@
  */
 
 #include "Iridium_9604.h"
+#include <ctype.h> // isprint, isxdigit
 
 using namespace SparkFun_Iridium_9604;
 
@@ -218,9 +219,21 @@ IRIDIUM_9604_error_t DevIridium9604::gpsSetAiding(gnss_aiding_mode_t gnss_aiding
   if (err != IRIDIUM_9604_ERROR_SUCCESS)
     return err;
 
-  // The module returns an error if the aiding mode and systems are unchanged. So check first
+  // The module returns an error if the aiding mode and systems are unchanged. So check first.
+  // The module may add QZSS L1S (256) itself: ignore it, unless it was requested
+  if (((int)gnss_sys & GNSS_SYSTEM_QZSS_L1S) == 0)
+    systems &= ~((int)GNSS_SYSTEM_QZSS_L1S);
   if (on && (aiding == (int)gnss_aiding) && (systems == (int)gnss_sys))
     return IRIDIUM_9604_ERROR_SUCCESS;
+
+  // The aiding mode can be changed while the GNSS is on, but the systems can not: if only the systems are
+  // changing, the module returns "+CME ERROR: GPS aiding mode already set". So power the GNSS off first
+  if (on && (aiding == (int)gnss_aiding))
+  {
+    err = gpsPower(false);
+    if (err != IRIDIUM_9604_ERROR_SUCCESS)
+      return err;
+  }
 
   char *command = iridium_calloc_char(strlen(IRIDIUM_9604_GNSS_POWER) + 32);
   if (command == nullptr)

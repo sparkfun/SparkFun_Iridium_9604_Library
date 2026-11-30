@@ -241,7 +241,7 @@ void setup()
   //    (days overrides period: the period (4 weeks) is ignored)
   //  resolution 1: one set of data for every day
   //  GNSS types 5: GPS + Galileo
-  //  mode 2 and data type 15: these are for AssistNow Online (see Example12)
+  //  mode 2 and data type 15: these are for AssistNow Online (see Example13)
   if (myModule.gpsAidingServerConf(nullptr, nullptr, myAssistNowToken, 14, 4, 1, 5, 2, 15) != IRIDIUM_9604_SUCCESS)
   {
     Serial.println(F("gpsAidingServerConf failed! Freezing..."));

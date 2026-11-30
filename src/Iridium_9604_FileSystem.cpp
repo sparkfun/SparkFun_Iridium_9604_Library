@@ -121,7 +121,7 @@ IRIDIUM_9604_error_t DevIridium9604::getFileContents(sfe_string_t filename, sfe_
   // A large file will completely fill the backlog buffer - but it will be pruned afterwards
   // Note to self: if the file contents contain "OK\r\n" sendCommandWithResponse will return true too early...
   // To try and avoid this, look for \"\r\nOK\r\n
-  const char fileReadTerm[] = "\r\nOK\r\n"; //LARA-R6 returns "\"\r\n\r\nOK\r\n" while Iridium 9604 return "\"\r\nOK\r\n";
+  const char fileReadTerm[] = "\r\nOK\r\n"; // The Iridium 9604 returns "\"\r\n\r\nOK\r\n" (confirmed on hardware)
   err = sendCommandWithResponse(command, fileReadTerm,
                                 response, (5 * IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT),
                                 (fileSize + minimumResponseAllocation));
@@ -242,8 +242,9 @@ IRIDIUM_9604_error_t DevIridium9604::getFileContents(sfe_string_t filename, char
 
   // A large file will completely fill the backlog buffer - but it will be pruned afterwards
   // Note to self: if the file contents contain "OK\r\n" sendCommandWithResponse will return true too early...
-  // To try and avoid this, look for \"\r\nOK\r\n
-  const char fileReadTerm[] = "\"\r\nOK\r\n";
+  // To try and avoid this, look for \"\r\n\r\nOK\r\n. The Iridium 9604 returns a blank line between the data and the OK
+  // (confirmed on hardware). (The SARA-R5 terminator \"\r\nOK\r\n never matched: the read timed out)
+  const char fileReadTerm[] = "\"\r\n\r\nOK\r\n";
   err = sendCommandWithResponse(command, fileReadTerm,
                                 response, (5 * IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT),
                                 (fileSize + minimumResponseAllocation));

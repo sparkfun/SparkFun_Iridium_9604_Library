@@ -26,6 +26,7 @@
  */
 
 #include "Iridium_9604.h"
+#include <ctype.h> // isprint, isxdigit
 
 using namespace SparkFun_Iridium_9604;
 
@@ -1094,7 +1095,8 @@ IRIDIUM_9604_error_t DevIridium9604::sendCommandWithResponse(
           debugPrint("sendCommandWithResponse: Response: ");
           printedSomething = true;
         }
-        debugWrite(c);
+        // Print non-printable characters (e.g. binary file contents) as '.' - so they do not upset the terminal
+        debugWrite((isprint((unsigned char)c) || (c == '\r') || (c == '\n') || (c == '\t')) ? c : '.');
       }
       if (responseDest != nullptr)
       {
