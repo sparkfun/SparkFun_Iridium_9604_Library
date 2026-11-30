@@ -306,7 +306,7 @@ IRIDIUM_9604_error_t DevIridium9604::getAPN(int cid, sfe_string_t *apn, sfe_ip_a
   {
     // Example:
     // +CGDCONT: 0,"IP","payandgo.o2.co.uk","0.0.0.0",0,0,0,0,0,0,0,0,0,0
-    // +CGDCONT: 1,"IP","payandgo.o2.co.uk.mnc010.mcc234.gprs","10.160.182.234",0,0,0,2,0,0,0,0,0,0
+    // +CGDCONT: 1,"IP","payandgo.o2.co.uk.mnc010.mcc234.gprs","10.x.x.x",0,0,0,2,0,0,0,0,0,0
 	int rcid = -1;
     char *searchPtr = response;
 
