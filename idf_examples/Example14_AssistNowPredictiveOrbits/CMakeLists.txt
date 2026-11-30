@@ -2,4 +2,4 @@
 cmake_minimum_required(VERSION 3.16)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(Example14_AssistNowOffline)
+project(Example14_AssistNowPredictiveOrbits)

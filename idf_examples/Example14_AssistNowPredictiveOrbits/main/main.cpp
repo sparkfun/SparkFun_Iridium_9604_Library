@@ -4,38 +4,46 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * u-blox AssistNow Live Orbits, with Thingstream Zero Touch Provisioning (ZTP) - using the Iridium 9604's internal GNSS
+ * u-blox AssistNow Predictive Orbits, with Thingstream Zero Touch Provisioning (ZTP) - using the Iridium 9604's internal GNSS
  * By: Paul Clark
  * SparkFun Electronics
  * Original version: January 8th 2021
- * Rewritten for ZTP and Live Orbits by Claude, directed by Paul Clark
+ * Rewritten for ZTP and Predictive Orbits by Claude, directed by Paul Clark
  *
- * ESP-IDF version of the Arduino example Example13_AssistNowOnline.ino
+ * ESP-IDF version of the Arduino example Example14_AssistNowPredictiveOrbits.ino
  *
  * The legacy u-blox AssistNow Online and Offline services (token-based) reached End of Maintenance and End of
- * Support on May 31st 2026. They are replaced by AssistNow Live Orbits and Predictive Orbits. These need a
- * "chipcode": credentials which are unique to each GNSS receiver. The chipcode is obtained by Zero Touch
+ * Support on May 31st 2026. They are replaced by AssistNow Live Orbits (see Example13) and Predictive Orbits. These need
+ * a "chipcode": credentials which are unique to each GNSS receiver. The chipcode is obtained by Zero Touch
  * Provisioning (ZTP), using the token of a Thingstream AssistNow Device Profile.
  *
- * This example is based on the u-blox assistnow_example.py (v1.1.1). It:
+ * Predictive Orbits is the replacement for AssistNow Offline: predicted orbits for up to 14 days. Download the data
+ * once, store it, and use it on later days without a data connection. Predictive Orbits is free.
+ *
+ * This example:
+ *   * Sets the module clock using NTP. The GNSS needs the time to use the Predictive Orbits data
  *   * Polls UBX-SEC-UNIQID and UBX-MON-VER from the Iridium 9604's u-blox M10 GNSS (AT+UGUBX)
  *   * Sends them, with your ZTP token, to Thingstream (HTTPS POST: AT+UHTTPC). Thingstream returns the chipcode and the
  *     AssistNow service URL
- *   * Requests the AssistNow Live Orbits data (HTTPS GET). The data is stored in the module's file system
- *   * Restarts the GNSS and sends the AssistNow data (UBX-MGA messages) to it (AT+UGUBX)
+ *   * Requests 3 days of AssistNow Predictive Orbits data and the almanac (HTTPS GET). The data is stored in the
+ *     module's file system - and kept. Set downloadFile to false to use the stored file
+ *   * Restarts (and cold-starts) the GNSS. Sends it the time (UBX-MGA-INI-TIME_UTC), the almanac and today's Predictive
+ *     Orbits (UBX-MGA-ANO) messages (AT+UGUBX)
  *   * Polls UBX-NAV-ORB and prints how many satellites have ephemeris and almanac data (and how many from AssistNow)
  *   * Polls UBX-NAV-STATUS and prints the Time To First Fix (TTFF)
  *
  * Set useAssistNow to false to see how long the first fix takes without AssistNow.
  *
- * Live Orbits is a premium service. A Developer device can make 300 requests per month.
+ * Predictive Orbits covers GPS, Galileo and GLONASS. A Developer device can make 300 requests per month.
  * For privacy and security, this example does not print the position, the GNSS unique ID, the token or the chipcode.
  * (But the debug output - enableDebugging() - does include the GNSS unique ID and the chipcode.)
  *
- * The chipcode: this example runs ZTP every time, which is allowed. But the chipcode does not change: it is unique to
- * this GNSS. Saving it - and repeating ZTP only if the AssistNow data request fails - saves ~6 seconds and a request.
- * The chipcode is a credential: save it securely, e.g. in encrypted NVS on the ESP32 (nvs_flash with NVS encryption;
- * Preferences on Arduino-ESP32). Do not save it in plain text, e.g. in the module's file system.
+ * The chipcode: this example runs ZTP every time it downloads the data, which is allowed. But the chipcode does not
+ * change: it is unique to this GNSS. Saving it - and repeating ZTP only if the AssistNow data request fails - saves
+ * ~6 seconds and a request. The chipcode is a credential: save it securely, e.g. in encrypted NVS on the ESP32
+ * (nvs_flash with NVS encryption; Preferences on Arduino-ESP32). Do not save it in plain text, e.g. in the module's
+ * file system.
+ *
  * Note: this example does not validate the servers' certificates. For production, import the root CA certificate
  * (AT+USECMNG) and enable certificate validation in the security profile.
  *
@@ -232,25 +240,29 @@ static SFE_IRIDIUM_9604 myModule(CONFIG_EXAMPLE_PWR_ON_GPIO);
 
 static const bool useAssistNow = true; // Set this to false to see how long the first fix takes without AssistNow
 static const bool coldStart = true;    // Cold-start the GNSS with UBX-CFG-RST, so the TTFF shows the effect of AssistNow. (See the note below)
+static const bool downloadFile = true; // Set this to false to use the Predictive Orbits file already stored in the module
 
-// The GNSS systems to use: the M10 default - GPS, SBAS, Galileo, BeiDou B1I and QZSS. Cast the sum.
+// The GNSS systems to use: GPS, SBAS, Galileo, QZSS and GLONASS - the systems covered by AssistNow Predictive Orbits
+// (GPS, Galileo and GLONASS). Cast the sum.
 // The M10 can track up to four major GNSS at once, but (firmware SPG 5.10) GLONASS L1OF and BeiDou B1I can not be used
 // together. If the combination is not supported, the module selects its own: check with AT+UGPS? or gpsGetState()
-static const IRIDIUM_9604_gnss_system_t gnssSystems = (IRIDIUM_9604_gnss_system_t)(GNSS_SYSTEM_GPS | GNSS_SYSTEM_SBAS | GNSS_SYSTEM_GALILEO | GNSS_SYSTEM_BEIDOU | GNSS_SYSTEM_QZSS);
+static const IRIDIUM_9604_gnss_system_t gnssSystems = (IRIDIUM_9604_gnss_system_t)(GNSS_SYSTEM_GPS | GNSS_SYSTEM_SBAS | GNSS_SYSTEM_GALILEO | GNSS_SYSTEM_QZSS | GNSS_SYSTEM_GLONASS);
 
 // Thingstream Zero Touch Provisioning (ZTP) for AssistNow
 static const char ztpServer[] = "api.thingstream.io";
 static const char ztpPath[] = "/ztp/assistnow/credentials";
 
-// The AssistNow Live Orbits request: live orbits, ionosphere, SV health and almanac, for GPS, Galileo, BeiDou and QZSS
-// (the same systems as gnssSystems). Commas are URL-encoded as %2C
-static const char liveOrbitsData[] = "ulorb_l1%2Cukion%2Cusvht%2Cualm";
-static const char liveOrbitsGNSS[] = "gps%2Cgal%2Cbds%2Cqzss";
+// The AssistNow Predictive Orbits request: predicted orbits for the next 3 days (one set of UBX-MGA-ANO messages per day)
+// and the almanac, for GPS, Galileo and GLONASS. Commas are URL-encoded as %2C.
+// uporb_1, uporb_3, uporb_7 and uporb_14 are 1, 3, 7 and 14 days. More days means a larger file: up to ~135 KB.
+// (This example reads the whole file into RAM. Use getFileBlock to read a large file in parts)
+static const char predictiveOrbitsData[] = "uporb_3%2Cualm";
+static const char predictiveOrbitsGNSS[] = "gps%2Cgal%2Cglo";
 
 // The files in the module's file system
 static const char ztpRequestFile[] = "ztp_request.json";
 static const char ztpResponseFile[] = "ztp_response.json";
-static const char assistNowFile[] = "assistnow_live.ubx";
+static const char assistNowFile[] = "assistnow_predictive.ubx"; // Kept in the module file system, for use on later days
 
 static const int httpProfile = 0;     // The HTTP profile
 static const int securityProfile = 0; // The security (TLS) profile
@@ -266,6 +278,9 @@ static const uint8_t UBX_CFG_RST = 0x04;
 static const uint8_t UBX_CLASS_MON = 0x0A;
 static const uint8_t UBX_MON_VER = 0x04;
 static const uint8_t UBX_CLASS_SEC = 0x27;
+static const uint8_t UBX_CLASS_MGA = 0x13;
+static const uint8_t UBX_MGA_ANO = 0x20;
+static const uint8_t UBX_MGA_INI = 0x40;
 static const uint8_t UBX_SEC_UNIQID = 0x03;
 
 // Convert bytes to a hex string. hex must be at least (len * 2) + 1 characters
@@ -466,6 +481,114 @@ static void urlEncode(const char *text, char *encoded, size_t encodedSize)
 }
 
 // ---------------------------------------------------------------------------------------------
+// NTP
+
+#include <time.h>
+
+static const char *ntpServer = "pool.ntp.org"; // The Network Time Protocol Server
+
+// Get the time from an NTP server using a UDP socket
+static bool getNTPTime(uint8_t *y, uint8_t *mo, uint8_t *d, uint8_t *h, uint8_t *min, uint8_t *s)
+{
+    const int serverPort = 123;     // NTP requests are to port 123
+    const int NTP_PACKET_SIZE = 48; // NTP time stamp is in the first 48 bytes of the message
+    uint8_t packetBuffer[NTP_PACKET_SIZE]; // buffer to hold incoming and outgoing packets
+
+    // Initialize values needed to form NTP request
+    memset(packetBuffer, 0, NTP_PACKET_SIZE);
+    packetBuffer[0] = 0b11100011; // LI, Version, Mode
+    packetBuffer[1] = 0;          // Stratum, or type of clock
+    packetBuffer[2] = 6;          // Polling Interval
+    packetBuffer[3] = 0xEC;       // Peer Clock Precision
+    // 8 bytes of zero for Root Delay & Root Dispersion
+    packetBuffer[12] = 49;
+    packetBuffer[13] = 0x4E;
+    packetBuffer[14] = 49;
+    packetBuffer[15] = 52;
+
+    // Allocate a UDP socket to talk to the NTP server
+    int socketNum = myModule.socketOpen(IRIDIUM_9604_UDP);
+    if (socketNum == -1)
+    {
+        printf("getNTPTime: socketOpen failed!\n");
+        return (false);
+    }
+    printf("getNTPTime: using socket %d\n", socketNum);
+
+    // Send the request - NTP uses UDP
+    if (myModule.socketWriteUDP(socketNum, ntpServer, serverPort, (const char *)packetBuffer, NTP_PACKET_SIZE) != IRIDIUM_9604_SUCCESS)
+    {
+        printf("getNTPTime: socketWrite failed!\n");
+        myModule.socketClose(socketNum); // Be nice. Close the socket
+        return (false);
+    }
+
+    // Wait up to 10 seconds for the response
+    unsigned long requestTime = millis();
+    while (millis() - requestTime < 10000)
+    {
+        // We could use the Socket Read Callback to get the data, but, just for giggles,
+        // and to prove it works, let's poll the arrival of the data manually...
+        int avail = 0;
+        if (myModule.socketReadAvailableUDP(socketNum, &avail) != IRIDIUM_9604_SUCCESS)
+        {
+            printf("getNTPTime: socketReadAvailable failed!\n");
+            myModule.socketClose(socketNum); // Be nice. Close the socket
+            return (false);
+        }
+
+        if (avail >= NTP_PACKET_SIZE) // Is enough data available?
+        {
+            if (avail > NTP_PACKET_SIZE) // Too much data?
+                printf("getNTPTime: too much data received! Length: %d. Reading %d bytes...\n", avail, NTP_PACKET_SIZE);
+
+            if (myModule.socketReadUDP(socketNum, NTP_PACKET_SIZE, (char *)packetBuffer) != IRIDIUM_9604_SUCCESS)
+            {
+                printf("getNTPTime: socketRead failed!\n");
+                myModule.socketClose(socketNum); // Be nice. Close the socket
+                return (false);
+            }
+
+            // Extract the time from the reply
+            printf("getNTPTime: received %d bytes. Extracting the time...\n", avail);
+
+            // The timestamp starts at byte 40 of the received packet and is four bytes, or two words, long.
+            uint32_t secsSince1900 = ((uint32_t)packetBuffer[40] << 24) | ((uint32_t)packetBuffer[41] << 16) | ((uint32_t)packetBuffer[42] << 8) | packetBuffer[43];
+            printf("getNTPTime: seconds since Jan 1 1900 = %lu\n", (unsigned long)secsSince1900);
+
+            // Now convert NTP time into everyday time. Unix time starts on Jan 1 1970. In seconds, that's 2208988800:
+            const uint32_t seventyYears = 2208988800UL;
+            uint32_t epoch = secsSince1900 - seventyYears;
+            printf("getNTPTime: Unix time = %lu\n", (unsigned long)epoch);
+
+            // Instead of calculating the year, month, day, etc. manually, let's use time_t and tm to do it for us!
+            time_t dateTime = epoch;
+            struct tm theTime;
+            gmtime_r(&dateTime, &theTime);
+
+            // Load the time into y, mo, d, h, min, s
+            *y = theTime.tm_year - 100; // tm_year is years since 1900. Convert to years since 2000.
+            *mo = theTime.tm_mon + 1;   // tm_mon starts at zero. Add 1 for January.
+            *d = theTime.tm_mday;
+            *h = theTime.tm_hour;
+            *min = theTime.tm_min;
+            *s = theTime.tm_sec;
+
+            printf("getNTPTime: YY/MM/DD HH:MM:SS : %02d/%02d/%02d %02d:%02d:%02d\n", *y, *mo, *d, *h, *min, *s);
+
+            myModule.socketClose(socketNum); // Be nice. Close the socket
+            return (true);                   // We are done!
+        }
+
+        delay(100); // Wait before trying again
+    }
+
+    printf("getNTPTime: no NTP data received!\n");
+    myModule.socketClose(socketNum); // Be nice. Close the socket
+    return (false);
+}
+
+// ---------------------------------------------------------------------------------------------
 // AssistNow helpers
 
 static uint8_t uniqid[64];   // The UBX-SEC-UNIQID message
@@ -552,8 +675,8 @@ static bool getChipcode(char *chipcode, size_t chipcodeSize, char *serviceUrl, s
     return found;
 }
 
-// Download the AssistNow Live Orbits data into a file
-static bool getLiveOrbits(const char *chipcode, const char *serviceUrl)
+// Download the AssistNow Predictive Orbits data into a file
+static bool getPredictiveOrbits(const char *chipcode, const char *serviceUrl)
 {
     // Split the service URL into the server and path
     const char *server = serviceUrl;
@@ -575,7 +698,7 @@ static bool getLiveOrbits(const char *chipcode, const char *serviceUrl)
     urlEncode(chipcode, encodedChipcode, sizeof(encodedChipcode));
     char request[512];
     snprintf(request, sizeof(request), "%s%cchipcode=%s&data=%s&gnss=%s", path, strchr(path, '?') ? '&' : '?',
-             encodedChipcode, liveOrbitsData, liveOrbitsGNSS);
+             encodedChipcode, predictiveOrbitsData, predictiveOrbitsGNSS);
 
     if (!configureHTTPS(serverName))
     {
@@ -583,18 +706,63 @@ static bool getLiveOrbits(const char *chipcode, const char *serviceUrl)
         return false;
     }
 
-    printf("Requesting the AssistNow Live Orbits data from https://%s%s\n", serverName, path); // The chipcode is not printed
+    printf("Requesting the AssistNow Predictive Orbits data from https://%s%s\n", serverName, path); // The chipcode is not printed
     httpResultSeen = false;
     IRIDIUM_9604_error_t err = myModule.sendHTTPGET(httpProfile, request, assistNowFile);
     return (err == IRIDIUM_9604_SUCCESS) && waitForHTTPResult(60000);
 }
 
+// Days since 1970-01-01 for a date in the Gregorian calendar (y is the full year)
+static long daysFromCivil(int y, unsigned mo, unsigned d)
+{
+    y -= (mo <= 2) ? 1 : 0;
+    const long era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + (long)doe - 719468;
+}
+
+// Read the module clock and convert it to UTC. (The clock may hold local time: e.g. after a network time zone update)
+static bool readClockUTC(struct tm *utc)
+{
+    uint8_t y, mo, d, h, min, s;
+    int8_t tz;
+    if (myModule.clock(&y, &mo, &d, &h, &min, &s, &tz) != IRIDIUM_9604_SUCCESS)
+        return false;
+    time_t t = (time_t)daysFromCivil(2000 + y, mo, d) * 86400 + (h * 3600) + (min * 60) + s;
+    t -= (time_t)tz * 15 * 60; // tz is in quarters of an hour
+    gmtime_r(&t, utc);
+    return true;
+}
+
+// Send the time to the GNSS: UBX-MGA-INI-TIME_UTC. AssistNow Offline / Predictive Orbits data needs the time
+static void sendTime(const struct tm *utc)
+{
+    uint8_t payload[24] = {0};
+    payload[0] = 0x10;                          // type: TIME_UTC
+    payload[3] = 0x80;                          // leapSecs: -128 = unknown
+    uint16_t year = utc->tm_year + 1900;
+    payload[4] = year & 0xFF;
+    payload[5] = year >> 8;
+    payload[6] = utc->tm_mon + 1;
+    payload[7] = utc->tm_mday;
+    payload[8] = utc->tm_hour;
+    payload[9] = utc->tm_min;
+    payload[10] = utc->tm_sec;
+    payload[16] = 2;                            // tAccS: the clock is set from NTP, to the nearest second. Allow 2 seconds
+    if (myModule.sendUBXmessage(UBX_CLASS_MGA, UBX_MGA_INI, payload, sizeof(payload)) != IRIDIUM_9604_SUCCESS)
+        printf("Warning: could not send UBX-MGA-INI-TIME_UTC\n");
+}
+
 // Send the AssistNow data (UBX-MGA messages) to the GNSS, one message at a time.
+// The UBX-MGA-ANO (Predictive Orbits) messages are only sent for today's date (y = years since 2000): the integration
+// manual says to send only the messages whose timestamp is closest to the current date. All other messages (the almanac) are sent.
 // Note: +UGUBX returns "no message" for each one. The GNSS's UBX-MGA-ACK messages are not passed back by the module,
 // so the result is checked with UBX-NAV-ORB instead (see printOrbitDatabase)
-static void pushAssistNowData(const uint8_t *data, size_t dataLen)
+static void pushAssistNowData(const uint8_t *data, size_t dataLen, uint8_t y, uint8_t mo, uint8_t d)
 {
-    size_t numMessages = 0, numFailed = 0;
+    size_t numMessages = 0, numFailed = 0, numSkipped = 0;
     unsigned long start = millis();
 
     size_t offset = 0;
@@ -606,10 +774,19 @@ static void pushAssistNowData(const uint8_t *data, size_t dataLen)
             offset++; // Not a valid message. Look for the next one
             continue;
         }
+        const uint8_t *msg = &data[offset];
+        // UBX-MGA-ANO payload: type, version, svId, gnssId, year (since 2000), month, day, ...
+        if ((msg[2] == UBX_CLASS_MGA) && (msg[3] == UBX_MGA_ANO) && (msgLen >= 13) &&
+            ((msg[6 + 4] != y) || (msg[6 + 5] != mo) || (msg[6 + 6] != d)))
+        {
+            numSkipped++; // Not today's
+            offset += msgLen;
+            continue;
+        }
         char *hex = (char *)malloc((msgLen * 2) + 1);
         if (hex == nullptr)
             break;
-        bytesToHex(&data[offset], msgLen, hex, true);
+        bytesToHex(msg, msgLen, hex, true);
         if (myModule.sendUBX(hex) != IRIDIUM_9604_SUCCESS)
             numFailed++;
         free(hex);
@@ -621,7 +798,8 @@ static void pushAssistNowData(const uint8_t *data, size_t dataLen)
         }
         offset += msgLen;
     }
-    printf("Sent %u MGA messages in %.1f seconds (%u failed)\n", (unsigned)numMessages, (millis() - start) / 1000.0, (unsigned)numFailed);
+    printf("Sent %u MGA messages in %.1f seconds (%u failed). Skipped %u UBX-MGA-ANO messages for other days\n", (unsigned)numMessages,
+           (millis() - start) / 1000.0, (unsigned)numFailed, (unsigned)numSkipped);
 }
 
 // Poll UBX-NAV-ORB and print, for each GNSS, how many satellites have usable ephemeris and almanac data - and how many
@@ -732,7 +910,44 @@ extern "C" void app_main(void)
     uint8_t *assistNowContents = nullptr; // The AssistNow file contents
     uint8_t *assistNowData = nullptr;     // The MGA messages (after the HTTP header)
     size_t assistNowDataLen = 0;
+    bool download = downloadFile;
     if (useAssistNow)
+    {
+        // Get the time from an NTP server and use it to set the module clock (UTC). The GNSS needs the time to use the
+        // Predictive Orbits data - and only today's UBX-MGA-ANO messages are sent to it
+        // NTP uses UDP: a request or its reply can be lost. So try up to three times
+        uint8_t y, mo, d, h, min, s;
+        bool gotTime = false;
+        for (int attempt = 1; (attempt <= 3) && !gotTime; attempt++)
+        {
+            gotTime = getNTPTime(&y, &mo, &d, &h, &min, &s);
+            if (!gotTime && (attempt < 3))
+                printf("Retrying NTP...\n");
+        }
+        if (gotTime)
+        {
+            if (myModule.setClock(y, mo, d, h, min, s, 0) != IRIDIUM_9604_SUCCESS)
+                freeze("setClock failed! Freezing...");
+        }
+        else
+        {
+            // No NTP. The network may have set the module clock (NITZ). Use it if it looks valid.
+            // (The factory default is 15/01/01: a clock still in 2015 has not been set)
+            struct tm utc;
+            if ((!readClockUTC(&utc)) || (utc.tm_year < 125))
+                freeze("NTP failed and the module clock has not been set! Freezing...");
+            printf("NTP failed. Using the module clock\n");
+        }
+        printf("The module clock is: %s\n", myModule.clock().c_str());
+
+        int fileSize = 0;
+        if ((!download) && ((myModule.getFileSize(assistNowFile, &fileSize) != IRIDIUM_9604_SUCCESS) || (fileSize <= 0)))
+        {
+            printf("%s not found. Downloading it\n", assistNowFile);
+            download = true;
+        }
+    }
+    if (useAssistNow && download)
     {
         // Poll UBX-SEC-UNIQID and UBX-MON-VER. ZTP needs both. (For privacy, the unique ID is not printed)
         uniqidLen = pollUBX(UBX_CLASS_SEC, UBX_SEC_UNIQID, uniqid, sizeof(uniqid));
@@ -741,18 +956,21 @@ extern "C" void app_main(void)
             freeze("Could not poll UBX-SEC-UNIQID and UBX-MON-VER! Freezing...");
         printf("GNSS: %s\n", (const char *)&monver[6]); // The software version (NULL-terminated)
 
-        // Get the chipcode. This example runs ZTP every time. The chipcode is unique to this GNSS and does not change:
-        // it is beneficial to save it - securely, e.g. in encrypted NVS - and only repeat ZTP if the AssistNow data
-        // request fails. (See the note at the top of this file)
+        // Get the chipcode. This example runs ZTP every time it downloads the data. The chipcode is unique to this GNSS
+        // and does not change: it is beneficial to save it - securely, e.g. in encrypted NVS - and only repeat ZTP if the
+        // AssistNow data request fails. (See the note at the top of this file)
         static char chipcode[256];
         static char serviceUrl[256];
         if (!getChipcode(chipcode, sizeof(chipcode), serviceUrl, sizeof(serviceUrl)))
             freeze("ZTP failed! Freezing...");
 
-        if (!getLiveOrbits(chipcode, serviceUrl))
-            freeze("The AssistNow Live Orbits request failed! Freezing...");
+        if (!getPredictiveOrbits(chipcode, serviceUrl))
+            freeze("The AssistNow Predictive Orbits request failed! Freezing...");
         memset(chipcode, 0, sizeof(chipcode)); // Clear the chipcode from RAM
-
+    }
+    if (useAssistNow)
+    {
+        // Read the Predictive Orbits file. (It stays in the module file system: set downloadFile to false to use it again)
         int status = 0;
         assistNowContents = readHTTPresponse(assistNowFile, &status, &assistNowData, &assistNowDataLen);
         if (assistNowContents == nullptr)
@@ -762,7 +980,7 @@ extern "C" void app_main(void)
             printf("The AssistNow request failed! HTTP status: %d\n%s\n", status, (const char *)assistNowData);
             freeze("Freezing...");
         }
-        printf("Received %u bytes of AssistNow data\n", (unsigned)assistNowDataLen);
+        printf("Read %u bytes of AssistNow data\n", (unsigned)assistNowDataLen);
     }
 
     // Restart the GNSS, so we can measure the Time To First Fix: power it off and on again
@@ -798,8 +1016,16 @@ extern "C" void app_main(void)
 
     if (useAssistNow)
     {
-        printf("Sending the AssistNow data to the GNSS\n");
-        pushAssistNowData(assistNowData, assistNowDataLen);
+        // Send the time first, then the almanac and today's Predictive Orbits
+        struct tm utc;
+        if (readClockUTC(&utc))
+        {
+            sendTime(&utc);
+            printf("Sending the AssistNow data for %04d-%02d-%02d to the GNSS\n", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday);
+            pushAssistNowData(assistNowData, assistNowDataLen, utc.tm_year - 100, utc.tm_mon + 1, utc.tm_mday);
+        }
+        else
+            printf("Could not read the clock! The AssistNow data was not sent\n");
         free(assistNowContents);
     }
 
@@ -825,7 +1051,7 @@ extern "C" void app_main(void)
             printf("Time since GNSS start: %.1fs  Fix: %s\n", msss / 1000.0, gpsFix <= 5 ? fixTypes[gpsFix] : "?");
             if (ttff > 0)
             {
-                printf("\nTime To First Fix: %.1f seconds (%s)\n", ttff / 1000.0, useAssistNow ? "with AssistNow Live Orbits" : "without AssistNow");
+                printf("\nTime To First Fix: %.1f seconds (%s)\n", ttff / 1000.0, useAssistNow ? "with AssistNow Predictive Orbits" : "without AssistNow");
                 break;
             }
         }

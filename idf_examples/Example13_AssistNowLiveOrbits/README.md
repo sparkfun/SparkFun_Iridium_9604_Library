@@ -1,19 +1,17 @@
-# Example14_AssistNowOffline
+# Example13_AssistNowLiveOrbits
 
-ESP-IDF version of the Arduino example [Example14_AssistNowOffline.ino](../../examples/Example14_AssistNowOffline/Example14_AssistNowOffline.ino).
+ESP-IDF version of the Arduino example [Example13_AssistNowLiveOrbits.ino](../../examples/Example13_AssistNowLiveOrbits/Example13_AssistNowLiveOrbits.ino).
 
-This example uses Thingstream Zero Touch Provisioning (ZTP) and AssistNow Predictive Orbits - the replacement for
-AssistNow Offline - with the Iridium 9604's internal u-blox M10 GNSS. It sets the clock using NTP, obtains the chipcode
-(ZTP), downloads 3 days of Predictive Orbits and the almanac (HTTPS GET) into the module's file system, then sends the
-time (UBX-MGA-INI-TIME_UTC), the almanac and today's UBX-MGA-ANO messages to the GNSS (AT+UGUBX) and prints the
-Time To First Fix (UBX-NAV-STATUS). The file is kept: set `downloadFile` to `false` to use it again on a later day.
-Set `useAssistNow` to `false` to compare.
+This example uses Thingstream Zero Touch Provisioning (ZTP) and AssistNow Live Orbits with the Iridium 9604's internal
+u-blox M10 GNSS. It polls UBX-SEC-UNIQID and UBX-MON-VER (AT+UGUBX), sends them with your ZTP token to Thingstream
+(HTTPS POST) to obtain the chipcode, downloads the Live Orbits data (HTTPS GET), sends it to the GNSS (AT+UGUBX) and
+prints the Time To First Fix (UBX-NAV-STATUS). Set `useAssistNow` to `false` to compare.
 
 The legacy token-based AssistNow Online and Offline services reached End of Maintenance and End of Support on May 31st 2026.
 You need a Thingstream AssistNow Device Profile: its token is your ZTP token. Keep it private.
 For privacy and security, the example does not print the position, the GNSS unique ID, the token or the chipcode.
-The example runs ZTP every time it downloads the data. The chipcode is unique to the GNSS and does not change, so it is
-beneficial to save it and repeat ZTP only if the AssistNow data request fails. The chipcode is a credential:
+The example runs ZTP every time. The chipcode is unique to the GNSS and does not change, so it is beneficial to save it
+and repeat ZTP only if the AssistNow data request fails: this saves ~6 seconds and a request. The chipcode is a credential:
 save it securely, e.g. in encrypted NVS (nvs_flash with NVS encryption), not in plain text.
 It does not validate the servers' certificates: for production, import the root CA certificate and enable validation.
 

@@ -83,8 +83,8 @@ The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only o
 | Example10_SocketPingPong_MultipleUDP | Ping-pong with the UDP echo server in `Utils`, using 5 UDP sockets | Base port |
 | Example11_Clock | Reads the module clock | |
 | Example12_SetClockWithNTP | Sets the module clock from an NTP server, using a UDP socket | NTP server |
-| Example13_AssistNowOnline | AssistNow Live Orbits with Thingstream Zero Touch Provisioning (ZTP): gets the chipcode, downloads the data over HTTPS and sends it to the internal GNSS (+UGUBX). Prints the Time To First Fix | ZTP token |
-| Example14_AssistNowOffline | AssistNow Predictive Orbits (the replacement for AssistNow Offline) with Thingstream ZTP: sets the clock with NTP, downloads 3 days of data into the module file system (kept for later days), sends the time, the almanac and today's UBX-MGA-ANO messages to the internal GNSS (+UGUBX). Prints the Time To First Fix | ZTP token |
+| Example13_AssistNowLiveOrbits | AssistNow Live Orbits with Thingstream Zero Touch Provisioning (ZTP): gets the chipcode, downloads the data over HTTPS and sends it to the internal GNSS (+UGUBX). Prints the Time To First Fix | ZTP token |
+| Example14_AssistNowPredictiveOrbits | AssistNow Predictive Orbits (the replacement for AssistNow Offline) with Thingstream ZTP: sets the clock with NTP, downloads 3 days of data into the module file system (kept for later days), sends the time, the almanac and today's UBX-MGA-ANO messages to the internal GNSS (+UGUBX). Prints the Time To First Fix | ZTP token |
 | Example15_GNSS_NTRIP_Caster_With_Callbacks | NTRIP client: pushes RTCM corrections from a caster to an external u-blox RTK GNSS (I2C). Uses socket and GNSS callbacks | Caster, mount point, credentials, I2C pins |
 | Example16_GNSS_NTRIP_Caster__Polling | As Example15, using polling | Caster, mount point, credentials, I2C pins |
 | Example17_ThingSpeak_MQTT | Publishes to, and subscribes to, a ThingSpeak channel using MQTT | MQTT credentials, channel ID |

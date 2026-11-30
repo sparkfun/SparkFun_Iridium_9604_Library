@@ -44,8 +44,8 @@ examples:
   - path: idf_examples/Example10_SocketPingPong_MultipleUDP
   - path: idf_examples/Example11_Clock
   - path: idf_examples/Example12_SetClockWithNTP
-  - path: idf_examples/Example13_AssistNowOnline
-  - path: idf_examples/Example14_AssistNowOffline
+  - path: idf_examples/Example13_AssistNowLiveOrbits
+  - path: idf_examples/Example14_AssistNowPredictiveOrbits
   - path: idf_examples/Example15_GNSS_NTRIP_Caster_With_Callbacks
   - path: idf_examples/Example16_GNSS_NTRIP_Caster__Polling
   - path: idf_examples/Example17_ThingSpeak_MQTT
