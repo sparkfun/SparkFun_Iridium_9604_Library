@@ -47,13 +47,7 @@ menu "Example Configuration"
     config EXAMPLE_ASSISTNOW_TOKEN
         string "Your u-blox AssistNow token"
         default ""
-
-    config EXAMPLE_I2C_SDA_GPIO
-        int "I2C SDA GPIO (GNSS)"
-        default 21
-
-    config EXAMPLE_I2C_SCL_GPIO
-        int "I2C SCL GPIO (GNSS)"
-        default 22
+        help
+            The AssistNow authentication token. The module uses it to download the AssistNow data (AT+UGSRV).
 
 endmenu

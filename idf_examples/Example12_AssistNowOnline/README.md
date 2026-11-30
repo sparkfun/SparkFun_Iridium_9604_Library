@@ -2,22 +2,27 @@
 
 ESP-IDF version of the Arduino example [Example12_AssistNowOnline.ino](../../examples/Example12_AssistNowOnline/Example12_AssistNowOnline.ino).
 
-This example downloads AssistNow Online data via HTTP (using the Iridium 9604 LTE-M connection) and
-pushes it to an external u-blox GNSS module connected via I2C - using the SparkFun u-blox GNSS v4 library.
-This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
+This example uses Thingstream Zero Touch Provisioning (ZTP) and AssistNow Live Orbits with the Iridium 9604's internal
+u-blox M10 GNSS. It polls UBX-SEC-UNIQID and UBX-MON-VER (AT+UGUBX), sends them with your ZTP token to Thingstream
+(HTTPS POST) to obtain the chipcode, downloads the Live Orbits data (HTTPS GET), sends it to the GNSS (AT+UGUBX) and
+prints the Time To First Fix (UBX-NAV-STATUS). Set `useAssistNow` to `false` to compare.
+
+The legacy token-based AssistNow Online and Offline services reached End of Maintenance and End of Support on May 31st 2026.
+You need a Thingstream AssistNow Device Profile: its token is your ZTP token. Keep it private.
+For privacy and security, the example does not print the position, the GNSS unique ID, the token or the chipcode.
+It does not validate the servers' certificates: for production, import the root CA certificate and enable validation.
 
 ## Hardware
 
 * An ESP32 (or other ESP-IDF target) connected to the Iridium 9604 via a UART
 * Connect: ESP32 TX to 9604 RXD; ESP32 RX to 9604 TXD; GND to GND
 * Optionally connect RTS / CTS (hardware flow control) and PWR_ON
-* An external u-blox GNSS module (e.g. ZED-F9P, MAX-M10S) connected via I2C (Qwiic)
 
 ## Building
 
 ```
 idf.py set-target esp32
-idf.py menuconfig      # "Example Configuration": UART port, baud rate and GPIO pins; set your AssistNow token and the I2C pins
+idf.py menuconfig      # "Example Configuration": UART port, baud rate, GPIO pins and your ZTP token
 idf.py -p PORT flash monitor
 ```
 

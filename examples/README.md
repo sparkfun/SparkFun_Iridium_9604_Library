@@ -24,15 +24,15 @@ The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only o
 | Example10_SocketPingPong_MultipleTCP | As Example10, using 5 TCP sockets | Base port |
 | Example10_SocketPingPong_MultipleUDP | Ping-pong with the UDP echo server in `Utils`, using 5 UDP sockets | Base port |
 | Example11_Clock | Reads the module clock | |
-| Example12_AssistNowOnline | Downloads u-blox AssistNow Online data via HTTP and pushes it to an external u-blox GNSS (I2C) | AssistNow token, I2C pins |
+| Example12_AssistNowOnline | AssistNow Live Orbits with Thingstream Zero Touch Provisioning (ZTP): gets the chipcode, downloads the data over HTTPS and sends it to the internal GNSS (+UGUBX). Prints the Time To First Fix | ZTP token |
 | Example13_SetClockWithNTP | Sets the module clock from an NTP server, using a UDP socket | NTP server |
-| Example14_AssistNowOffline | Downloads u-blox AssistNow Offline data via HTTP and pushes today's data to an external u-blox GNSS (I2C) | AssistNow token, I2C pins |
+| Example14_AssistNowOffline | Sets the clock with NTP; the module downloads an AssistNow Offline file (+UGAOS=2) and loads it into its internal GNSS (+UGPS=1,2). Prints the Time To First Fix | AssistNow token |
 | Example15_GNSS_NTRIP_Caster_With_Callbacks | NTRIP client: pushes RTCM corrections from a caster to an external u-blox RTK GNSS (I2C). Uses socket and GNSS callbacks | Caster, mount point, credentials, I2C pins |
 | Example16_GNSS_NTRIP_Caster__Polling | As Example15, using polling | Caster, mount point, credentials, I2C pins |
 | Example17_ThingSpeak_MQTT | Publishes to, and subscribes to, a ThingSpeak channel using MQTT | MQTT credentials, channel ID |
 | Example18_PassThru | Selects LTE Cat M1, then passes characters between the console and the module, so you can type AT commands | |
 
-Examples 12, 14, 15 and 16 also need the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) library (http://librarymanager/All#SparkFun_u-blox_GNSS_v4). Put your AssistNow token or NTRIP caster details in each example's `secrets.h`. The Iridium 9604 and GNSS v4 libraries both have an `nmeaMessage` class: the Iridium 9604 one is inside namespace `SparkFun_Iridium_9604`.
+Examples 12 and 14 use the GNSS built-in to the Iridium 9604. Examples 15 and 16 need an external u-blox RTK GNSS (e.g. ZED-F9P) connected via I2C, and the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) library (http://librarymanager/All#SparkFun_u-blox_GNSS_v4). Put your ZTP token, AssistNow token or NTRIP caster details in each example's `secrets.h`. The Iridium 9604 and GNSS v4 libraries both have an `nmeaMessage` class: the Iridium 9604 one is inside namespace `SparkFun_Iridium_9604`.
 
 ## Packet Data Protocol
 
@@ -55,9 +55,9 @@ Most mobile operators give the module a private IP address (e.g. 10.x.x.x), behi
 | Example10_SocketPingPong_BinaryTCP | As Example10, with binary data (including 0x00 bytes) and `setSocketReadCallbackPlus` | As Example10 |
 | Example10_SocketPingPong_MultipleTCP | Five TCP sockets at once, on consecutive ports. The "Ping" leaves its sockets open: the remote end closes them when it times out, which tests the +UUSOCL socket close URC (`setSocketCloseCallback`) | As Example10. The echo server listens on 5 ports |
 | Example10_SocketPingPong_MultipleUDP | Five UDP sockets, with binary data: AT+USOST (send to), and AT+USORF (receive from - with the sender's IP address and port) | The UDP echo server in `Utils` (see below) |
-| Example12_AssistNowOnline | An HTTP GET (AT+UHTTPC) into the module's file system, then reading the file. The data is pushed to an external u-blox GNSS | An AssistNow token and a u-blox GNSS board |
+| Example12_AssistNowOnline | HTTPS (AT+USECPRF with SNI, AT+UHTTP secure), an HTTPS POST of a JSON file (ZTP) and an HTTPS GET (AssistNow Live Orbits) into the file system, then UBX messages to the GNSS (AT+UGUBX) | A Thingstream AssistNow Device Profile (ZTP token) |
 | Example13_SetClockWithNTP | A UDP socket to an NTP server (AT+USOST / AT+USORF), then sets the module clock (AT+CCLK) | An NTP server (the default is pool.ntp.org) |
-| Example14_AssistNowOffline | As Example12, with the larger AssistNow Offline download | An AssistNow token and a u-blox GNSS board |
+| Example14_AssistNowOffline | NTP (as Example13), then the module's built-in AssistNow Offline download (AT+UGAOS=2) and AssistNow Offline aiding (AT+UGPS=1,2) | An AssistNow token |
 | Example15_GNSS_NTRIP_Caster_With_Callbacks | A long-running TCP socket to an NTRIP caster, read via the socket read and close callbacks. The RTCM corrections are pushed to an external u-blox RTK GNSS | An NTRIP caster login and an RTK GNSS board |
 | Example16_GNSS_NTRIP_Caster__Polling | As Example15, polling the socket (AT+USORD) instead of using callbacks | As Example15 |
 | Example17_ThingSpeak_MQTT | MQTT: AT+UMQTT (client ID, credentials, server), connect, subscribe, publish, read, and the +UUMQTTC results via `setMQTTCommandCallback` | ThingSpeak MQTT device credentials and a channel ID |
@@ -100,6 +100,16 @@ The Iridium 9604's built-in GNSS can send any of DTM, GBS, GGA, GLL, GNS, GRS, G
 | NMEA_Example3_Callback_GSV | GSV (URC, every 2 seconds) | `xxGSV`, `signalId`. Per block: `svid`, `elv`, `az`, `cno` |
 | NMEA_Example4_Callback_All_Messages | All 13 messages (URCs), one callback | A selection of each message's fields, including the GSA `svid1`-`svid12` |
 | NMEA_Example5_Polling_GGA_and_ZDA | GGA and ZDA (module memory, polled) | GGA: `time`, `lat`, `NS`, `lon`, `EW`, `quality`, `numSV`, `alt`. ZDA: `time`, `day`, `month`, `year` |
+
+## GNSS examples
+
+The Iridium 9604 contains a u-blox M10 GNSS. AT+UGUBX sends a UBX message to it - as hex - and returns its response: `sendUBX()` sends a message which is already in hex; `sendUBXmessage()` builds the message (class, ID, payload, checksum) and returns the response as bytes.
+
+| Example | What it does | Settings in the sketch |
+| --- | --- | --- |
+| GNSS_Example1_UBXMONVER | Polls UBX-MON-VER with `sendUBXmessage()` (AT+UGUBX). Prints the GNSS software and hardware versions (e.g. M10) and the extension strings: firmware version, protocol version and GNSS systems | |
+
+Example12 uses Thingstream Zero Touch Provisioning (ZTP) and AssistNow Live Orbits: the legacy token-based AssistNow Online and Offline services reached End of Maintenance and End of Support on May 31st 2026. Example14 uses the module's built-in (legacy) AssistNow Offline client: `gpsAidingServerConf()` (AT+UGSRV), `gpsSetAiding()` (AT+UGPS=1,aid,systems), `gpsRequestAiding()` (AT+UGAOS) and `setGNSSAidingIndication()` / `setGNSSAidingCallback()` (AT+UGIND / +UUGIND). Example15 and Example16 need an external RTK GNSS: the M10's firmware does not support RTCM corrections.
 
 ## Satellite examples
 

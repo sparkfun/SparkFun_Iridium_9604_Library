@@ -502,6 +502,11 @@ void DevIridium9604::setSIMstateReportCallback(void (*simStateReportCallback)(IR
   setURCCallback(IRIDIUM_9604_SIM_STATE_URC, (urcCallback_t)simStateReportCallback);
 }
 
+void DevIridium9604::setGNSSAidingCallback(void (*gnssAidingCallback)(int aidMode, int result))
+{
+  setURCCallback(IRIDIUM_9604_GNSS_ASSISTED_IND_URC, (urcCallback_t)gnssAidingCallback);
+}
+
 void DevIridium9604::setPingCallback(void (*pingRequestCallback)(int retry, int p_size, sfe_string_t remote_hostname, sfe_ip_address_t ip, int ttl, long rtt))
 {
   setURCCallback(IRIDIUM_9604_PING_COMMAND_URC, (urcCallback_t)pingRequestCallback);

@@ -102,6 +102,8 @@ const char IRIDIUM_9604_FTP_PROTOCOL_ERROR[] = "+UFTPER"; ///< The +UFTPER comma
 // ### GNSS
 const char IRIDIUM_9604_GNSS_POWER[] = "+UGPS";                   ///< GNSS power management configuration
 const char IRIDIUM_9604_GNSS_ASSISTED_IND[] = "+UGIND";           ///< Assisted GNSS unsolicited indication
+const char IRIDIUM_9604_GNSS_AIDING_REQUEST[] = "+UGAOS";         ///< GNSS aiding request (AssistNow download, local aiding upload / download)
+const char IRIDIUM_9604_GNSS_UBX[] = "+UGUBX";                    ///< Send a UBX message to the GNSS (and return its response)
 const char IRIDIUM_9604_GNSS_REQUEST_LOCATION[] = "+ULOC";        ///< Ask for localization information [Not documented for the 9604]
 const char IRIDIUM_9604_GNSS_TIMER[] = "+UGTMR";                  ///< GNSS indications timer: AT+UGTMR sets the module clock (+CCLK) from the GNSS UTC time; AT+UGTMR=\<time_zone\> sets the time zone
 const char IRIDIUM_9604_GNSS_NMEA[] = "+UGNMEA";                  ///< GNSS NMEA messages configuration. New for the 9604. Replaces +UGRMC
@@ -153,6 +155,7 @@ const char IRIDIUM_9604_PING_COMMAND_URC[] = "+UUPING:"; ///< The +UUPING: URC.
 const char IRIDIUM_9604_REGISTRATION_STATUS_URC[] = "+CREG:"; ///< The +CREG: URC.
 const char IRIDIUM_9604_EPSREGISTRATION_STATUS_URC[] = "+CEREG:"; ///< The +CEREG: URC.
 const char IRIDIUM_9604_FTP_COMMAND_URC[] = "+UUFTPCR:"; ///< The +UUFTPCR: URC.
+const char IRIDIUM_9604_GNSS_ASSISTED_IND_URC[] = "+UUGIND:";       ///< Assisted GNSS indication URC (enable with AT+UGIND=1): GNSS systems, or the result of an aiding operation
 const char IRIDIUM_9604_GNSS_NMEA_URC[] = "+UUGNMEA:";              ///< NMEA message URC (AT+UGNMEA \<output\> 2). New for the 9604
 const char IRIDIUM_9604_SAT_INDICATOR_EVENT_URC[] = "+CIEV:";       ///< Satellite indicator event (signal quality, service availability, SV/beam). New for the 9604
 const char IRIDIUM_9604_SBD_AUTO_REGISTRATION_URC[] = "+AREG:";     ///< SBD automatic registration event. New for the 9604

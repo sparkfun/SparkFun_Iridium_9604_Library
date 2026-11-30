@@ -7,6 +7,10 @@ RTCM correction data to an external u-blox RTK GNSS module (e.g. ZED-F9P) connec
 SparkFun u-blox GNSS v4 library. It uses the socket read callback, and GNSS callbacks for GGA and PVT.
 This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
 
+**Why an external GNSS?** The u-blox M10 GNSS built-in to the Iridium 9604 cannot use RTK corrections: its firmware does
+not support RTCM, and it is a single-band (L1) receiver. AT+UGUBX can pass UBX messages to it, but not RTCM.
+So the RTCM data is pushed to an external RTK GNSS (e.g. ZED-F9P) using the SparkFun u-blox GNSS v4 library.
+
 ## Hardware
 
 * An ESP32 (or other ESP-IDF target) connected to the Iridium 9604 via a UART

@@ -44,16 +44,11 @@ menu "Example Configuration"
         help
             The GPIO which controls the module PWR_ON pin. -1 if not connected - power the module on manually.
 
-    config EXAMPLE_ASSISTNOW_TOKEN
-        string "Your u-blox AssistNow token"
+    config EXAMPLE_ZTP_TOKEN
+        string "Your Thingstream AssistNow ZTP token"
         default ""
-
-    config EXAMPLE_I2C_SDA_GPIO
-        int "I2C SDA GPIO (GNSS)"
-        default 21
-
-    config EXAMPLE_I2C_SCL_GPIO
-        int "I2C SCL GPIO (GNSS)"
-        default 22
+        help
+            The token of your Thingstream AssistNow Device Profile. It is used for Zero Touch Provisioning (ZTP):
+            to obtain the chipcode for the GNSS. Keep it private.
 
 endmenu

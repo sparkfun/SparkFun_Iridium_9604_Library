@@ -4,14 +4,33 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * u-blox AssistNow Offline
+ * u-blox AssistNow Offline - using the Iridium 9604's internal GNSS
  * By: Paul Clark
  * SparkFun Electronics
  *
  * ESP-IDF version of the Arduino example Example14_AssistNowOffline.ino
  *
- * This example downloads AssistNow Offline data via HTTP (using the Iridium 9604 LTE-M connection) and
- * pushes it to an external u-blox GNSS module connected via I2C - using the SparkFun u-blox GNSS v4 library.
+ * The Iridium 9604 contains a u-blox M10 GNSS. The module can download an AssistNow Offline file from the u-blox
+ * (Trident IoT) server over its LTE-M data connection and store it. AssistNow Offline data is valid for up to 5 weeks.
+ * When AssistNow Offline aiding is enabled, the module loads the data for the current date into the GNSS.
+ * This reduces the Time To First Fix. The GNSS also needs the time, so the module's clock must be correct.
+ *
+ * This example:
+ *   * Sets the module's clock using NTP
+ *   * Configures the AssistNow server and token (AT+UGSRV)
+ *   * Enables the assisted GNSS indication URC (AT+UGIND) and sets a callback for it (+UUGIND)
+ *   * Downloads the AssistNow Offline file into the module (AT+UGAOS=2)
+ *   * Optionally cold-starts the GNSS (UBX-CFG-RST, sent with AT+UGUBX), so it forgets its ephemeris, almanac etc.
+ *   * Enables AssistNow Offline aiding (AT+UGPS=1,2,<systems>)
+ *   * Polls the NMEA GGA message once per second and prints the Time To First Fix (TTFF)
+ *
+ * Set useAssistNow to false to see how long the first fix takes without AssistNow.
+ * You only need to download the file once every few weeks. Set downloadFile to false to use the stored file.
+ *
+ * For privacy, this example does not print the position. It only prints the fix quality, the number of
+ * satellites in use and the HDOP.
+ *
+ * You will need an AssistNow token. Set it with: idf.py menuconfig -> "Example Configuration"
  * This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
  *
  * Feel like supporting open source hardware?
@@ -19,7 +38,7 @@
  *
  * Hardware Connections:
  * Connect: ESP32 TX to Iridium 9604 RXD; ESP32 RX to 9604 TXD; GND to GND
- * Set the UART port, baud rate and GPIO pins with: idf.py menuconfig -> "Example Configuration"
+ * Set the UART port, baud rate, GPIO pins and AssistNow token with: idf.py menuconfig -> "Example Configuration"
  * Build, flash and monitor with: idf.py -p PORT flash monitor
  */
 
@@ -33,8 +52,7 @@
 #include "esp_err.h"
 #include "esp_timer.h"
 #include "driver/uart.h"
-#include "driver/i2c_master.h"
-#include "SparkFun_u-blox_GNSS_v4.h" // The SparkFun u-blox GNSS v4 component
+
 #include "SparkFun_Iridium_9604.h"
 
 // The NMEA message types, SfeIPAddress, etc. are inside namespace SparkFun_Iridium_9604
@@ -201,31 +219,16 @@ static void initModuleUart(void)
 
 // ---------------------------------------------------------------------------------------------
 
-#include <time.h>
-
 static SFE_IRIDIUM_9604 myModule(CONFIG_EXAMPLE_PWR_ON_GPIO);
 
-static SFE_UBLOX_GNSS myGNSS; // The external u-blox GNSS module - connected via I2C
+static const bool useAssistNow = true; // Set this to false to see how long the first fix takes without AssistNow
+static const bool coldStart = true;    // Set this to false to keep the GNSS's existing ephemeris, almanac, position and time
+static const bool downloadFile = true; // Set this to false to use the AssistNow Offline file already stored in the module
 
-// Create the I2C bus and begin the GNSS. Freezes if the GNSS is not detected
-static void beginGNSS(void)
-{
-    i2c_master_bus_config_t busConfig = {};
-    busConfig.i2c_port = I2C_NUM_0;
-    busConfig.sda_io_num = (gpio_num_t)CONFIG_EXAMPLE_I2C_SDA_GPIO;
-    busConfig.scl_io_num = (gpio_num_t)CONFIG_EXAMPLE_I2C_SCL_GPIO;
-    busConfig.clk_source = I2C_CLK_SRC_DEFAULT;
-    busConfig.glitch_ignore_cnt = 7;
-    busConfig.flags.enable_internal_pullup = false; // u-blox modules have their own internal active pull-ups
-    i2c_master_bus_handle_t i2cBus;
-    ESP_ERROR_CHECK(i2c_new_master_bus(&busConfig, &i2cBus));
+// The GNSS systems to use. Cast the sum
+static const IRIDIUM_9604_gnss_system_t gnssSystems = (IRIDIUM_9604_gnss_system_t)(GNSS_SYSTEM_GPS | GNSS_SYSTEM_SBAS | GNSS_SYSTEM_GALILEO);
 
-    // myGNSS.enableDebugging(); // Uncomment this line to enable helpful GNSS debug messages on the console
-
-    if (myGNSS.begin(i2cBus) == false) // Connect to the u-blox module using the I2C bus
-        freeze("u-blox GPS not detected at default I2C address. Please check wiring. Freezing.");
-    printf("u-blox module connected\n");
-}
+#include <time.h>
 
 static const char *ntpServer = "pool.ntp.org"; // The Network Time Protocol Server
 
@@ -340,91 +343,25 @@ static bool getNTPTime(uint8_t *y, uint8_t *mo, uint8_t *d, uint8_t *h, uint8_t 
     return (false);
 }
 
-static volatile bool httpResultSeen = false; // Flag to indicate that the HTTP URC was received
-
-// processHTTPcommandResult is provided to the library via a callback setter -- setHTTPCommandCallback. (See below.)
-static void processHTTPcommandResult(int profile, int command, int result)
+// processGNSSAidingIndication is called when the +UUGIND URC arrives
+// aidMode 0: result contains the active GNSS systems
+// Otherwise: aidMode is the aiding mode (2 = AssistNow Offline) and result is the result code (0 = no error)
+static void processGNSSAidingIndication(int aidMode, int result)
 {
-    printf("\nHTTP Command Result:  profile: %d  command: %d  result: %d%s\n", profile, command, result,
-           result == 0 ? " (fail)" : (result == 1 ? " (success)" : ""));
-
-    // Get and print the most recent HTTP protocol error
-    int error_class;
-    int error_code;
-    myModule.getHTTPprotocolError(0, &error_class, &error_code);
-    printf("Most recent HTTP protocol error:  class: %d  code: %d%s\n", error_class, error_code, error_code == 0 ? " (no error)" : "");
-
-    httpResultSeen = true; // Set the flag
-}
-
-// HTTP GET theRequest from theServer. Store the result in theFilename (in the module file system)
-static bool httpGET(const char *theServer, const char *theRequest, const char *theFilename)
-{
-    printf("HTTP GET is https://%s%s\n", theServer, theRequest);
-    printf("The data will be stored in: %s\n", theFilename);
-
-    // Reset HTTP profile 0
-    myModule.resetHTTPprofile(0);
-
-    // Set the server name
-    myModule.setHTTPserverName(0, theServer);
-
-    // Use HTTPS
-    myModule.setHTTPsecure(0, false); // Setting this to true causes the GET to fail. Maybe due to the default CMNG profile?
-
-    // Set a callback to process the HTTP command result
-    myModule.setHTTPCommandCallback(&processHTTPcommandResult);
-
-    httpResultSeen = false; // Clear the flag
-
-    // HTTP GET
-    myModule.sendHTTPGET(0, theRequest, theFilename);
-
-    // Wait for 20 seconds while calling bufferedPoll to process the HTTP result
-    printf("Waiting up to 20 seconds for the HTTP Result");
-    fflush(stdout);
-    int i = 0;
-    while ((i < 2000) && (httpResultSeen == false))
+    if (aidMode == 0)
     {
-        myModule.bufferedPoll(); // Keep processing data from the Iridium 9604 so we can catch the HTTP command result
-        i++;
-        delay(10);
-        if (i % 100 == 0)
-        {
-            printf(".");
-            fflush(stdout);
-        }
+        printf("\nGNSS aiding indication: the active GNSS systems are: %d\n", result);
+        return;
     }
-    printf("\n");
-
-    if (httpResultSeen == false)
-    {
-        printf("HTTP GET failed!\n");
-        return false;
-    }
-
-    int fileSize;
-    if (myModule.getFileSize(theFilename, &fileSize) != IRIDIUM_9604_SUCCESS)
-    {
-        printf("No file written?!\n");
-        return false;
-    }
-
-    printf("File size is: %d\n", fileSize);
-    return true;
-}
-
-// Print the GNSS position
-static void printPosition(void)
-{
-    long latitude = myGNSS.getLatitude();
-    long longitude = myGNSS.getLongitude();
-    long altitude = myGNSS.getAltitude();
-    uint8_t SIV = myGNSS.getSIV();
-    uint8_t fixType = myGNSS.getFixType();
-    static const char *fixNames[] = {"No fix", "Dead reckoning", "2D", "3D", "GNSS + Dead reckoning", "Time only"};
-    printf("Lat: %ld Long: %ld (degrees * 10^-7) Alt: %ld (mm) SIV: %d Fix: %s\n", latitude, longitude, altitude, SIV,
-           fixType <= 5 ? fixNames[fixType] : "");
+    const char *modeName = "";
+    if (aidMode == 1) modeName = " (local aiding)";
+    else if (aidMode == 2) modeName = " (AssistNow Offline)";
+    else if (aidMode == 4) modeName = " (AssistNow Online)";
+    else if (aidMode == 8) modeName = " (AssistNow Autonomous)";
+    const char *resultName = "";
+    if (result == 0) resultName = " (no error)";
+    else if (result == 16) resultName = " (authentication token missing)";
+    printf("\nGNSS aiding indication: aiding mode %d%s result: %d%s\n", aidMode, modeName, result, resultName);
 }
 
 extern "C" void app_main(void)
@@ -467,85 +404,108 @@ extern "C" void app_main(void)
     if (!getNTPTime(&y, &mo, &d, &h, &min, &s))
         freeze("getNTPTime failed! Freezing...");
 
-    // Set the module's clock to UTC
+    // Set the Iridium 9604's RTC. Set the time zone to zero so the clock uses UTC
     if (myModule.setClock(y, mo, d, h, min, s, 0) != IRIDIUM_9604_SUCCESS)
         freeze("setClock failed! Freezing...");
 
+    // Read and print the clock
     printf("The UTC time is: %s\n", myModule.clock().c_str());
 
-    // Start the GNSS
-    beginGNSS();
-    myGNSS.setI2COutput(COM_TYPE_UBX); // Turn off NMEA noise
+    // Enable the assisted GNSS indication URC (+UUGIND) and set the callback for it
+    myModule.setGNSSAidingCallback(&processGNSSAidingIndication);
+    if (myModule.setGNSSAidingIndication(true) != IRIDIUM_9604_SUCCESS)
+        printf("Warning: setGNSSAidingIndication failed!\n");
 
-    // Request the AssistNow data from the server. Data is stored in the module's file system.
-    const char *theFilename = "assistnow_offline.ubx"; // The file that will contain the AssistNow Offline data
-    char theRequest[256];
-    snprintf(theRequest, sizeof(theRequest), "/%s%s%s%s%s%s%s%s", getQuery, tokenPrefix, CONFIG_EXAMPLE_ASSISTNOW_TOKEN, tokenSuffix,
-             getGNSS, getFormat, getPeriod, getMgaResolution);
-    if (httpGET(assistNowOfflineServer, theRequest, theFilename) == false)
-        freeze("getAssistNowOfflineData failed! Freezing...");
+    // Configure the AssistNow server (AT+UGSRV):
+    //  The primary and secondary servers are nullptr: the module keeps its stored (factory-programmed) servers
+    //  days 14: the AssistNow Offline data is valid for 14 days. (Allowed values: 1, 2, 3, 5, 7, 10 and 14.)
+    //    (days overrides period: the period (4 weeks) is ignored)
+    //  resolution 1: one set of data for every day
+    //  GNSS types 5: GPS + Galileo
+    //  mode 2 and data type 15: these are for AssistNow Online (see Example12)
+    if (myModule.gpsAidingServerConf(nullptr, nullptr, CONFIG_EXAMPLE_ASSISTNOW_TOKEN, 14, 4, 1, 5, 2, 15) != IRIDIUM_9604_SUCCESS)
+        freeze("gpsAidingServerConf failed! Freezing...");
 
-    // Read the AssistNow data from file
-    int fileSize;
-    if (myModule.getFileSize(theFilename, &fileSize) != IRIDIUM_9604_SUCCESS)
-        freeze("getFileSize failed! Freezing...");
-
-    printf("File size is: %d\n", fileSize);
-
-    char *theAssistData = new char[fileSize];
-    if (myModule.getFileContents(theFilename, theAssistData) != IRIDIUM_9604_SUCCESS)
-        freeze("getFileContents failed! Freezing...");
-
-    // Find where the AssistNow data for today starts and ends
-    uint8_t year, month, day, hours, minutes, seconds;
-    int8_t timeZone; // Should be zero for UTC
-    if (myModule.clock(&year, &month, &day, &hours, &minutes, &seconds, &timeZone) != IRIDIUM_9604_SUCCESS)
-        freeze("clock failed! Freezing...");
-
-    if (year < 22)
-        printf("WARNING: the Iridium 9604's clock time is: %s. Did you forget to set the clock to UTC?\n", myModule.clock().c_str());
-
-    if (timeZone != 0)
-        printf("WARNING: the Iridium 9604's time zone is: %+d. Did you forget to set the clock to UTC?\n", (int)timeZone);
-
-    size_t todayStart = 0; // Default to sending all the data
-    size_t tomorrowStart = (size_t)fileSize;
-
-    if (fileSize > 0)
+    if (useAssistNow && downloadFile)
     {
-        // Find the start of today's data
-        todayStart = myGNSS.findMGAANOForDate((const uint8_t *)theAssistData, (size_t)fileSize, year + 2000, month, day);
-        if (todayStart < (size_t)fileSize)
-            printf("Found the data for today starting at location %u\n", (unsigned)todayStart);
+        // Download the AssistNow Offline file into the module (AT+UGAOS=2). The command returns when the data is valid
+        // or an error occurs. The +UUGIND URC reports the result too. The file is stored in the module.
+        printf("Downloading the AssistNow Offline file. This can take a while...\n");
+        unsigned long downloadStart = millis();
+        if (myModule.gpsRequestAiding(GNSS_AIDING_REQUEST_ASSISTNOW_OFFLINE) != IRIDIUM_9604_SUCCESS)
+            printf("Warning: gpsRequestAiding failed!\n");
         else
-            printf("Could not find the data for today. This will not work well. The GNSS needs help to start up quickly.\n");
-
-        // Find the start of tomorrow's data
-        tomorrowStart = myGNSS.findMGAANOForDate((const uint8_t *)theAssistData, (size_t)fileSize, year + 2000, month, day, 1);
-        if (tomorrowStart < (size_t)fileSize)
-            printf("Found the data for tomorrow starting at location %u\n", (unsigned)tomorrowStart);
-        else
-            printf("Could not find the data for tomorrow. (Today's data may be the last?)\n");
+            printf("The AssistNow Offline download took %.1f seconds\n", (millis() - downloadStart) / 1000.0);
     }
 
-    // Push the RTC time to the module
-    myModule.clock(&year, &month, &day, &hours, &minutes, &seconds, &timeZone);    // Refresh the time
-    myGNSS.setUTCTimeAssistance(year + 2000, month, day, hours, minutes, seconds); // Push it to the GNSS module
+    // Turn the GNSS on, with no aiding. The NMEA messages are sent to the UART which started the GNSS (with AT+UGPS)
+    // On the Iridium 9604, the GNSS may already be on: the satellite stack uses it to find its location.
+    // gpsSetAiding does nothing if the GNSS is already on with the same aiding mode and systems
+    if (myModule.gpsSetAiding(GNSS_AIDING_MODE_NONE, gnssSystems) != IRIDIUM_9604_SUCCESS)
+        freeze("gpsSetAiding failed! Freezing...");
 
-    // Push the AssistNow data for today to the module - without the time
-    if (tomorrowStart > todayStart)
+    if (coldStart)
     {
-        myGNSS.setAckAiding(1);      // Make sure the GNSS will ACK the data
-        myGNSS.setI2CpollingWait(1); // Use a short polling wait while pushing the data
-        myGNSS.pushAssistNowData(todayStart, true, (const uint8_t *)theAssistData, tomorrowStart - todayStart, SFE_UBLOX_MGA_ASSIST_ACK_YES, 100);
-        myGNSS.setI2CpollingWait(125); // Back to the default polling wait
+        // Cold-start the GNSS: send UBX-CFG-RST (class 0x06, ID 0x04) with AT+UGUBX
+        // navBbrMask 0xFFFF: clear everything (ephemeris, almanac, health, ionosphere, position, clock drift, time ...)
+        // resetMode 0x02: controlled software reset (GNSS only)
+        // UBX-CFG-RST is not acknowledged, so there is no response
+        const uint8_t cfgRst[] = {0xFF, 0xFF, 0x02, 0x00};
+        printf("Cold-starting the GNSS\n");
+        if (myModule.sendUBXmessage(0x06, 0x04, cfgRst, sizeof(cfgRst)) != IRIDIUM_9604_SUCCESS)
+            printf("Warning: the cold start (UBX-CFG-RST) failed!\n");
+        delay(1000); // Give the GNSS time to restart
     }
-    delete[] theAssistData;
+
+    unsigned long startTime = millis(); // Start the TTFF measurement
+
+    if (useAssistNow)
+    {
+        // Enable AssistNow Offline aiding. The aiding mode can be changed without powering off the GNSS.
+        // The module loads the stored AssistNow Offline data into the GNSS
+        printf("Enabling AssistNow Offline aiding\n");
+        if (myModule.gpsSetAiding(GNSS_AIDING_MODE_ASSISTNOW_OFFLINE, gnssSystems) != IRIDIUM_9604_SUCCESS)
+            freeze("gpsSetAiding (AssistNow Offline) failed! Freezing...");
+    }
+    else
+    {
+        printf("Not using AssistNow\n");
+    }
+
+    // Enable the NMEA GGA message: one message per navigation solution (rate 1); save it in the module's memory buffer
+    if (myModule.setNMEAoutput("GGA", 1, IRIDIUM_9604_NMEA_OUTPUT_MEMORY) != IRIDIUM_9604_SUCCESS)
+        printf("Warning: setNMEAoutput GGA failed!\n");
+
+    printf("Waiting for the first fix...\n");
+
+    bool firstFix = false; // Becomes true when the first fix arrives
 
     while (true)
     {
-        // Print the UBX-NAV-PVT data so we can see how quickly the fixType goes to 3D
-        printPosition();
+        myModule.bufferedPoll(); // Process any URCs (+UUGIND)
+
+        // getNMEA reads the module's NMEA memory buffer (AT+UGNMEA?)
+        if (myModule.getNMEA("GGA"))
+        {
+            nmeaMessage *msg = myModule.getNmeaMessageByName("GGA");
+
+            // For privacy, the position is not printed
+            std::string quality = myModule.getNmeaMessageField(msg, "quality"); // 0 = no fix, 1 = GNSS fix, 2 = DGNSS (SBAS) fix, 6 = estimated
+            std::string numSV = myModule.getNmeaMessageField(msg, "numSV");
+            std::string hdop = myModule.getNmeaMessageField(msg, "HDOP");
+
+            printf("Time: %.1fs  Fix quality: %s  Satellites: %s  HDOP: %s\n", (millis() - startTime) / 1000.0,
+                   quality.length() > 0 ? quality.c_str() : "0", numSV.length() > 0 ? numSV.c_str() : "0",
+                   hdop.length() > 0 ? hdop.c_str() : "-");
+
+            if ((!firstFix) && ((quality == "1") || (quality == "2")))
+            {
+                firstFix = true;
+                printf("\nTime To First Fix: %.1f seconds (%s)\n\n", (millis() - startTime) / 1000.0,
+                       useAssistNow ? "with AssistNow Offline" : "without AssistNow");
+            }
+        }
+
         delay(1000);
     }
 }

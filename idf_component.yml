@@ -55,6 +55,7 @@ examples:
   - path: idf_examples/NMEA_Example3_Callback_GSV
   - path: idf_examples/NMEA_Example4_Callback_All_Messages
   - path: idf_examples/NMEA_Example5_Polling_GGA_and_ZDA
+  - path: idf_examples/GNSS_Example1_UBXMONVER
   - path: idf_examples/Satellite_Example1_GetIMEI
   - path: idf_examples/Satellite_Example2_CheckSignalQuality
   - path: idf_examples/Satellite_Example3_GetTime

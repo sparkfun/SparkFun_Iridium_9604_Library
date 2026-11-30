@@ -28,6 +28,10 @@
  * * We are looking for a long-term solution to this - almost certainly using LTE Cat 1 instead.    *
  * **************************************************************************************************
  *
+ * Why an external GNSS? The u-blox M10 GNSS built-in to the Iridium 9604 cannot use RTK corrections: its firmware does
+ * not support RTCM. (u-blox: "The firmware does not support any version of the RTCM standard".) It is a single-band
+ * (L1) receiver, so it cannot achieve an RTK fix. AT+UGUBX could pass UBX messages to it, but not RTCM.
+ *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
  *

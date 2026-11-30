@@ -36,6 +36,7 @@
 // Positioning
 #include "urcHandlers/urcUULOC.h"
 #include "urcHandlers/urcUUGNMEA.h"
+#include "urcHandlers/urcUUGIND.h"
 // SIM
 #include "urcHandlers/urcUUSIMSTAT.h"
 // Internet services

@@ -1,2 +1,2 @@
-//Your AssistNow token
-const char myAssistNowToken[] = "58XXXXXXXXXXXXXXXXXXYQ";
+// Your Thingstream AssistNow Device Profile token, for Zero Touch Provisioning (ZTP). Keep it private
+const char myZTPToken[] = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";

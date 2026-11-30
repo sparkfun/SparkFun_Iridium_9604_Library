@@ -4,27 +4,34 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * u-blox AssistNow Online
+ * u-blox AssistNow Live Orbits, with Thingstream Zero Touch Provisioning (ZTP) - using the Iridium 9604's internal GNSS
  * By: Paul Clark
  * SparkFun Electronics
  * Original version: January 8th 2021
+ * Rewritten for ZTP and Live Orbits by Claude, directed by Paul Clark
  *
- * This example uses the Iridium 9604's mobile data connection to:
- *   * Request AssistNow Online data from the u-blox server
- *   * Provide assistance data to an external u-blox GNSS module over I2C (not to the one built-in to the Iridium 9604)
+ * The legacy u-blox AssistNow Online and Offline services (token-based) reached End of Maintenance and End of
+ * Support on May 31st 2026. They are replaced by AssistNow Live Orbits and Predictive Orbits. These need a
+ * "chipcode": credentials which are unique to each GNSS receiver. The chipcode is obtained by Zero Touch
+ * Provisioning (ZTP), using the token of a Thingstream AssistNow Device Profile.
  *
- * The Iridium 9604 uses the PDP context set by AT+UDCONF=19 (normally cid 1), which the network activates during
- * the LTE attach. The code checks it is active. (Example7_CheckPDPContext shows the details.)
+ * This example is based on the u-blox assistnow_example.py (v1.1.1). It:
+ *   * Polls UBX-SEC-UNIQID and UBX-MON-VER from the Iridium 9604's u-blox M10 GNSS (AT+UGUBX)
+ *   * Sends them, with your ZTP token, to Thingstream (HTTPS POST: AT+UHTTPC). Thingstream returns the chipcode and the
+ *     AssistNow service URL
+ *   * Requests the AssistNow Live Orbits data (HTTPS GET). The data is stored in the module's file system
+ *   * Restarts the GNSS, enables the MGA-ACKs, and sends the AssistNow data (UBX-MGA messages) to it (AT+UGUBX)
+ *   * Polls UBX-NAV-STATUS and prints the Time To First Fix (TTFF)
  *
- * You will need to have a token to be able to access Thingstream. See the AssistNow README for more details:
- * https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4
+ * Set useAssistNow to false to see how long the first fix takes without AssistNow.
  *
- * Update secrets.h with your AssistNow token string
+ * Live Orbits is a premium service. A Developer device can make 300 requests per month.
+ * For privacy and security, this example does not print the position, the GNSS unique ID, the token or the chipcode.
+ * Note: this example does not validate the servers' certificates. For production, import the root CA certificate
+ * (AT+USECMNG) and enable certificate validation in the security profile.
  *
- * Note: this code does not use the AssistNow or CellLocate features built-in to the Iridium 9604.
- *       Those features are great but the assistance data remains 'hidden' and cannot be read and passed to an external GNSS.
- *       This code downloads the assistance data to the Iridium 9604's internal file system where it can be accessed,
- *       used and re-used with an external GNSS.
+ * Update secrets.h with your ZTP token. Keep it private.
+ * This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
  *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
@@ -37,6 +44,10 @@
 //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
 
 #include <SparkFun_Iridium_9604.h> //Click here to get the library: http://librarymanager/All#SparkFun_Iridium_9604
+
+#include <stdarg.h> // For myPrintf
+
+#include "secrets.h" // Update secrets.h with your ZTP token
 
 // Connect to the Iridium 9604 using hardware Serial1
 #if defined(ARDUINO_ARCH_STM32) && !defined(HAVE_HWSERIAL1)
@@ -53,28 +64,447 @@
 
 // Create a SFE_IRIDIUM_9604 object to use throughout the sketch
 // Usually we would tell the library which GPIO pin to use to control the Iridium 9604 power (see below),
-// but we can start the Iridium 9604 without a power pin. It just means we need to manually 
+// but we can start the Iridium 9604 without a power pin. It just means we need to manually
 // turn the power on if required! ;-D
 SFE_IRIDIUM_9604 myModule;
 
 // Create a SFE_IRIDIUM_9604 object to use throughout the sketch
 // We need to tell the library what GPIO pin is connected to the Iridium 9604 power pin.
-// If you're using the MicroMod Asset Tracker and the MicroMod Artemis Processor Board,
-// the pin name is G2 which is connected to pin AD34.
 // Change the pin number if required.
 //SFE_IRIDIUM_9604 myModule(34);
 
 // Create a SFE_IRIDIUM_9604 object to use throughout the sketch
-// If you are using the LTE GNSS Breakout, and have access to the Iridium 9604's RESET_N pin, you can pass that to the library too
+// If you have access to the Iridium 9604's RESET_N pin, you can pass that to the library too
 // allowing it to do an emergency shutdown if required.
 // Change the pin numbers if required.
 //SFE_IRIDIUM_9604 myModule(34, 35); // PWR_ON, RESET_N
 
 //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
 
-#include <SparkFun_u-blox_GNSS_v4.h> //http://librarymanager/All#SparkFun_u-blox_GNSS_v4
-// Note: this example was written for the u-blox GNSS v2 library. It has been updated for the u-blox GNSS v4 library
-SFE_UBLOX_GNSS myGNSS;
+//=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+
+// printf to Serial
+void myPrintf(const char *format, ...)
+{
+  char buf[256];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(buf, sizeof(buf), format, args);
+  va_end(args);
+  Serial.print(buf);
+}
+
+// Stop here forever
+void freeze(const char *message)
+{
+  if (message != nullptr)
+    Serial.println(message);
+  while (1)
+    ; // Do nothing more
+}
+
+const bool useAssistNow = true; // Set this to false to see how long the first fix takes without AssistNow
+const bool coldStart = false;   // Set this to true to cold-start the GNSS with UBX-CFG-RST. (See the note below)
+
+// The GNSS systems to use. Cast the sum
+const IRIDIUM_9604_gnss_system_t gnssSystems = (IRIDIUM_9604_gnss_system_t)(GNSS_SYSTEM_GPS | GNSS_SYSTEM_SBAS | GNSS_SYSTEM_GALILEO | GNSS_SYSTEM_BEIDOU | GNSS_SYSTEM_QZSS | GNSS_SYSTEM_GLONASS);
+
+// Thingstream Zero Touch Provisioning (ZTP) for AssistNow
+static const char ztpServer[] = "api.thingstream.io";
+static const char ztpPath[] = "/ztp/assistnow/credentials";
+
+// The AssistNow Live Orbits request: live orbits, ionosphere, SV health and almanac, for GPS, Galileo, GLONASS, BeiDou and QZSS
+// (Commas are URL-encoded as %2C)
+static const char liveOrbitsData[] = "ulorb_l1%2Cukion%2Cusvht%2Cualm";
+static const char liveOrbitsGNSS[] = "gps%2Cgal%2Cglo%2Cbds%2Cqzss";
+
+// The files in the module's file system
+static const char ztpRequestFile[] = "ztp_request.json";
+static const char ztpResponseFile[] = "ztp_response.json";
+static const char assistNowFile[] = "assistnow_live.ubx";
+
+static const int httpProfile = 0;     // The HTTP profile
+static const int securityProfile = 0; // The security (TLS) profile
+
+// ---------------------------------------------------------------------------------------------
+// UBX helpers
+
+static const uint8_t UBX_CLASS_NAV = 0x01;
+static const uint8_t UBX_NAV_STATUS = 0x03;
+static const uint8_t UBX_CLASS_CFG = 0x06;
+static const uint8_t UBX_CFG_RST = 0x04;
+static const uint8_t UBX_CFG_VALSET = 0x8A;
+static const uint8_t UBX_CLASS_MON = 0x0A;
+static const uint8_t UBX_MON_VER = 0x04;
+static const uint8_t UBX_CLASS_MGA = 0x13;
+static const uint8_t UBX_MGA_ACK = 0x60;
+static const uint8_t UBX_CLASS_SEC = 0x27;
+static const uint8_t UBX_SEC_UNIQID = 0x03;
+
+// Convert bytes to a hex string. hex must be at least (len * 2) + 1 characters
+static void bytesToHex(const uint8_t *bytes, size_t len, char *hex, bool upperCase)
+{
+  const char *digits = upperCase ? "0123456789ABCDEF" : "0123456789abcdef";
+  for (size_t i = 0; i < len; i++)
+  {
+    hex[i * 2] = digits[bytes[i] >> 4];
+    hex[(i * 2) + 1] = digits[bytes[i] & 0x0F];
+  }
+  hex[len * 2] = '\0';
+}
+
+// Check for a complete, valid UBX message at the start of buf. Returns its length, or 0 if invalid / incomplete
+static size_t validUBXmessage(const uint8_t *buf, size_t len)
+{
+  if ((len < 8) || (buf[0] != 0xB5) || (buf[1] != 0x62))
+    return 0;
+  size_t msgLen = ((size_t)buf[4] | ((size_t)buf[5] << 8)) + 8;
+  if (len < msgLen)
+    return 0;
+  uint8_t ckA = 0, ckB = 0;
+  for (size_t i = 2; i < (msgLen - 2); i++)
+  {
+    ckA += buf[i];
+    ckB += ckA;
+  }
+  if ((ckA != buf[msgLen - 2]) || (ckB != buf[msgLen - 1]))
+    return 0;
+  return msgLen;
+}
+
+// Poll a UBX message (no payload). Returns the length of the complete response message, or 0 on error
+static size_t pollUBX(uint8_t msgClass, uint8_t msgId, uint8_t *response, size_t responseSize)
+{
+  size_t responseLen = 0;
+  if (myModule.sendUBXmessage(msgClass, msgId, nullptr, 0, response, responseSize, &responseLen) != IRIDIUM_9604_SUCCESS)
+    return 0;
+  size_t msgLen = validUBXmessage(response, responseLen);
+  if ((msgLen == 0) || (response[2] != msgClass) || (response[3] != msgId))
+    return 0;
+  return msgLen;
+}
+
+// ---------------------------------------------------------------------------------------------
+// HTTP helpers
+
+static volatile bool httpResultSeen = false;
+static volatile int httpResult = 0;
+
+// processHTTPcommandResult is called when the +UUHTTPCR URC arrives
+static void processHTTPcommandResult(int profile, int command, int result)
+{
+  httpResult = result;
+  httpResultSeen = true;
+}
+
+// Configure the security and HTTP profiles for HTTPS to server
+static bool configureHTTPS(const char *server)
+{
+  // Security profile: TLS, with the Server Name Indication set to the server name.
+  // Note: this example does not validate the server's certificate. For production, import the server's root CA
+  // certificate (AT+USECMNG) and set the validation level (IRIDIUM_9604_SEC_PROFILE_PARAM_CERT_VAL_LEVEL) to validate it
+  myModule.resetSecurityProfile(securityProfile);
+  if (myModule.configSecurityProfile(securityProfile, IRIDIUM_9604_SEC_PROFILE_PARAM_CERT_VAL_LEVEL, IRIDIUM_9604_SEC_PROFILE_CERTVAL_OPCODE_NO) != IRIDIUM_9604_SUCCESS)
+    return false;
+  if (myModule.configSecurityProfile(securityProfile, IRIDIUM_9604_SEC_PROFILE_PARAM_TLS_VER, IRIDIUM_9604_SEC_PROFILE_TLS_OPCODE_VER1_2) != IRIDIUM_9604_SUCCESS)
+    return false;
+  if (myModule.configSecurityProfileString(securityProfile, IRIDIUM_9604_SEC_PROFILE_PARAM_SNI, server) != IRIDIUM_9604_SUCCESS)
+    return false;
+
+  // HTTP profile: the server name and HTTPS (port 443) using the security profile
+  myModule.resetHTTPprofile(httpProfile);
+  if (myModule.setHTTPserverName(httpProfile, server) != IRIDIUM_9604_SUCCESS)
+    return false;
+  if (myModule.setHTTPsecure(httpProfile, true, securityProfile) != IRIDIUM_9604_SUCCESS)
+    return false;
+  myModule.setHTTPCommandCallback(&processHTTPcommandResult);
+  return true;
+}
+
+// Wait for the +UUHTTPCR URC. Returns true if the HTTP request succeeded
+static bool waitForHTTPResult(unsigned long timeout)
+{
+  myPrintf("Waiting for the HTTP result");
+  unsigned long start = millis();
+  unsigned long lastDot = start;
+  while ((!httpResultSeen) && ((millis() - start) < timeout))
+  {
+    myModule.bufferedPoll(); // Process the URCs
+    delay(10);
+    if ((millis() - lastDot) >= 1000)
+    {
+      lastDot = millis();
+      myPrintf(".");
+    }
+  }
+  myPrintf("\n");
+  if (!httpResultSeen)
+  {
+    myPrintf("No HTTP result!\n");
+    return false;
+  }
+  if (httpResult != 1)
+  {
+    int errorClass = 0, errorCode = 0;
+    myModule.getHTTPprotocolError(httpProfile, &errorClass, &errorCode);
+    myPrintf("The HTTP request failed! Error class: %d  code: %d\n", errorClass, errorCode);
+    return false;
+  }
+  return true;
+}
+
+// Read an HTTP response file. The file contains the HTTP status line and headers, then the body.
+// Returns the file contents (malloc'd - free it), the status code and the body. Returns nullptr on error
+static uint8_t *readHTTPresponse(const char *filename, int *status, uint8_t **body, size_t *bodyLen)
+{
+  int fileSize = 0;
+  if ((myModule.getFileSize(filename, &fileSize) != IRIDIUM_9604_SUCCESS) || (fileSize <= 0))
+  {
+    myPrintf("Could not read the size of %s\n", filename);
+    return nullptr;
+  }
+  uint8_t *contents = (uint8_t *)calloc(fileSize + 1, 1); // + 1 for a NULL - so the body can be treated as text
+  if (contents == nullptr)
+  {
+    myPrintf("Could not allocate %d bytes\n", fileSize);
+    return nullptr;
+  }
+  if (myModule.getFileContents(filename, (char *)contents) != IRIDIUM_9604_SUCCESS)
+  {
+    myPrintf("Could not read %s\n", filename);
+    free(contents);
+    return nullptr;
+  }
+  *status = 0;
+  *body = contents;
+  *bodyLen = fileSize;
+  if (memcmp(contents, "HTTP/", 5) == 0) // Status line: "HTTP/1.1 200 OK"
+  {
+    const char *space = strchr((const char *)contents, ' ');
+    if (space != nullptr)
+      *status = atoi(space + 1);
+    // The body starts after the first blank line
+    for (int i = 0; i < (fileSize - 3); i++)
+    {
+      if (memcmp(&contents[i], "\r\n\r\n", 4) == 0)
+      {
+        *body = &contents[i + 4];
+        *bodyLen = fileSize - (i + 4);
+        break;
+      }
+    }
+  }
+  return contents;
+}
+
+// Find "key":"value" in JSON text and copy the value. Returns false if not found
+static bool jsonGetString(const char *json, const char *key, char *value, size_t valueSize)
+{
+  char pattern[64];
+  snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+  const char *p = strstr(json, pattern);
+  if (p == nullptr)
+    return false;
+  p += strlen(pattern);
+  while ((*p == ' ') || (*p == ':'))
+    p++;
+  if (*p != '\"')
+    return false;
+  p++;
+  size_t i = 0;
+  while ((*p != '\"') && (*p != '\0') && (i < (valueSize - 1)))
+  {
+    if ((*p == '\\') && (*(p + 1) != '\0')) // Skip the escape character (e.g. \/)
+      p++;
+    value[i++] = *p++;
+  }
+  value[i] = '\0';
+  return (*p == '\"');
+}
+
+// URL-encode text: everything except A-Z a-z 0-9 - _ . ~ is encoded as %XX
+static void urlEncode(const char *text, char *encoded, size_t encodedSize)
+{
+  size_t i = 0;
+  for (; (*text != '\0') && (i < (encodedSize - 4)); text++)
+  {
+    if (isalnum((unsigned char)*text) || (*text == '-') || (*text == '_') || (*text == '.') || (*text == '~'))
+      encoded[i++] = *text;
+    else
+      i += sprintf(&encoded[i], "%%%02X", (unsigned char)*text);
+  }
+  encoded[i] = '\0';
+}
+
+// ---------------------------------------------------------------------------------------------
+// AssistNow helpers
+
+static uint8_t uniqid[64];   // The UBX-SEC-UNIQID message
+static size_t uniqidLen = 0;
+static uint8_t monver[512];  // The UBX-MON-VER message
+static size_t monverLen = 0;
+
+// Zero Touch Provisioning: send the device profile token, UBX-SEC-UNIQID and UBX-MON-VER to Thingstream.
+// Thingstream returns the chipcode (the credentials for this GNSS) and the AssistNow service URL
+static bool getChipcode(char *chipcode, size_t chipcodeSize, char *serviceUrl, size_t serviceUrlSize)
+{
+  // Build the JSON request:
+  // {"token":"<token>","messages":{"UBX-SEC-UNIQID":"<hex>","UBX-MON-VER":"<hex>"}}
+  size_t jsonSize = strlen(myZTPToken) + (uniqidLen * 2) + (monverLen * 2) + 128;
+  char *json = (char *)calloc(jsonSize, 1);
+  if (json == nullptr)
+    return false;
+  int len = snprintf(json, jsonSize, "{\"token\":\"%s\",\"messages\":{\"UBX-SEC-UNIQID\":\"", myZTPToken);
+  bytesToHex(uniqid, uniqidLen, &json[len], false);
+  len += uniqidLen * 2;
+  len += snprintf(&json[len], jsonSize - len, "\",\"UBX-MON-VER\":\"");
+  bytesToHex(monver, monverLen, &json[len], false);
+  len += monverLen * 2;
+  len += snprintf(&json[len], jsonSize - len, "\"}}");
+
+  // The module can only POST JSON from a file. Write the request to a file
+  myModule.deleteFile(ztpRequestFile); // Delete any old file. (This fails if the file does not exist)
+  IRIDIUM_9604_error_t err = myModule.appendFileContents(ztpRequestFile, json, len);
+  free(json); // The request contains the token. Don't keep it in RAM
+  if (err != IRIDIUM_9604_SUCCESS)
+  {
+    myPrintf("Could not write %s\n", ztpRequestFile);
+    return false;
+  }
+
+  if (!configureHTTPS(ztpServer))
+  {
+    myPrintf("Could not configure HTTPS!\n");
+    return false;
+  }
+
+  myPrintf("Sending the ZTP request to https://%s%s\n", ztpServer, ztpPath);
+  httpResultSeen = false;
+  err = myModule.sendHTTPPOSTfile(httpProfile, ztpPath, ztpResponseFile, ztpRequestFile, IRIDIUM_9604_HTTP_CONTENT_APPLICATION_JSON);
+  bool success = (err == IRIDIUM_9604_SUCCESS) && waitForHTTPResult(60000);
+  myModule.deleteFile(ztpRequestFile); // The request contains the token. Delete it
+  if (!success)
+    return false;
+
+  int status = 0;
+  uint8_t *body = nullptr;
+  size_t bodyLen = 0;
+  uint8_t *contents = readHTTPresponse(ztpResponseFile, &status, &body, &bodyLen);
+  if (contents == nullptr)
+    return false;
+  myModule.deleteFile(ztpResponseFile); // The response contains the chipcode. Delete it
+
+  if ((status != 0) && (status != 200)) // status is 0 if the file has no HTTP status line
+  {
+    myPrintf("The ZTP request failed! HTTP status: %d\n%s\n", status, (const char *)body);
+    free(contents);
+    return false;
+  }
+
+  // Response: {"chipcode":"...","serviceUrl":"https://...","allowedData":...}
+  bool found = jsonGetString((const char *)body, "chipcode", chipcode, chipcodeSize) &&
+        jsonGetString((const char *)body, "serviceUrl", serviceUrl, serviceUrlSize);
+  if (found)
+  {
+    myPrintf("Received the chipcode\n"); // For security, the chipcode is not printed
+    const char *allowed = strstr((const char *)body, "\"allowedData\"");
+    if (allowed != nullptr)
+    {
+      myPrintf("Allowed data: ");
+      for (const char *p = allowed + 13; (*p != '\0') && (*p != '}'); p++)
+        if ((*p != ':') && (*p != ' '))
+          Serial.write(*p);
+      myPrintf("\n");
+    }
+  }
+  else
+    myPrintf("The ZTP response does not contain the chipcode and the service URL!\n");
+  free(contents);
+  return found;
+}
+
+// Download the AssistNow Live Orbits data into a file
+static bool getLiveOrbits(const char *chipcode, const char *serviceUrl)
+{
+  // Split the service URL into the server and path
+  const char *server = serviceUrl;
+  if (strncmp(server, "https://", 8) == 0)
+    server += 8;
+  else if (strncmp(server, "http://", 7) == 0)
+    server += 7;
+  const char *path = strchr(server, '/');
+  char serverName[128];
+  size_t serverLen = (path != nullptr) ? (size_t)(path - server) : strlen(server);
+  if (serverLen >= sizeof(serverName))
+    return false;
+  memcpy(serverName, server, serverLen);
+  serverName[serverLen] = '\0';
+  if (path == nullptr)
+    path = "/";
+
+  char encodedChipcode[256];
+  urlEncode(chipcode, encodedChipcode, sizeof(encodedChipcode));
+  char request[512];
+  snprintf(request, sizeof(request), "%s%cchipcode=%s&data=%s&gnss=%s", path, strchr(path, '?') ? '&' : '?',
+      encodedChipcode, liveOrbitsData, liveOrbitsGNSS);
+
+  if (!configureHTTPS(serverName))
+  {
+    myPrintf("Could not configure HTTPS!\n");
+    return false;
+  }
+
+  myPrintf("Requesting the AssistNow Live Orbits data from https://%s%s\n", serverName, path); // The chipcode is not printed
+  httpResultSeen = false;
+  IRIDIUM_9604_error_t err = myModule.sendHTTPGET(httpProfile, request, assistNowFile);
+  return (err == IRIDIUM_9604_SUCCESS) && waitForHTTPResult(60000);
+}
+
+// Send the AssistNow data (UBX-MGA messages) to the GNSS, one message at a time. Count the MGA-ACKs
+static void pushAssistNowData(const uint8_t *data, size_t dataLen)
+{
+  size_t numMessages = 0, numAccepted = 0, numRejected = 0, numNoAck = 0;
+  char ackHex[128];
+  unsigned long start = millis();
+
+  size_t offset = 0;
+  while (offset < dataLen)
+  {
+    size_t msgLen = validUBXmessage(&data[offset], dataLen - offset);
+    if (msgLen == 0)
+    {
+      offset++; // Not a valid message. Look for the next one
+      continue;
+    }
+    char *hex = (char *)malloc((msgLen * 2) + 1);
+    if (hex == nullptr)
+      break;
+    bytesToHex(&data[offset], msgLen, hex, true);
+    IRIDIUM_9604_error_t err = myModule.sendUBX(hex, ackHex, sizeof(ackHex));
+    free(hex);
+    numMessages++;
+    // UBX-MGA-ACK-DATA0: B5 62 13 60 08 00, then type (1 = accepted), version, infoCode, msgId, msgPayloadStart[4]
+    if ((err == IRIDIUM_9604_SUCCESS) && (strncmp(ackHex, "B5621360", 8) == 0) && (strlen(ackHex) >= 14))
+    {
+      if (strncmp(&ackHex[12], "01", 2) == 0)
+        numAccepted++;
+      else
+        numRejected++;
+    }
+    else
+      numNoAck++;
+    if ((numMessages % 25) == 0)
+    {
+      myPrintf("  %u messages sent\n", (unsigned)numMessages);
+    }
+    offset += msgLen;
+  }
+  unsigned long ms = millis() - start;
+  myPrintf("Sent %u MGA messages in %lu.%lu seconds: %u accepted, %u rejected, %u with no MGA-ACK\n", (unsigned)numMessages,
+      ms / 1000, (ms % 1000) / 100, (unsigned)numAccepted, (unsigned)numRejected, (unsigned)numNoAck);
+}
+
+// ---------------------------------------------------------------------------------------------
 
 //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
 
@@ -92,7 +522,7 @@ void setup()
   // Wait for user to press key to begin
   Serial.println(F("Iridium 9604 Example"));
   Serial.println(F("Press any key to begin"));
-  
+
   while (!Serial.available()) // Wait for the user to press a key (send any serial character)
     ;
   while (Serial.available()) // Empty the serial RX buffer
@@ -102,9 +532,8 @@ void setup()
 
   //myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on Serial
 
-  // For the MicroMod Asset Tracker (SARA-R5), we needed to invert the power pin so it pulls high instead of low
-  // Uncomment the next line if your board needs it
-  //myModule.invertPowerPin(true); 
+  if (useAssistNow && (strlen(myZTPToken) == 0))
+    freeze("Please add your ZTP token to secrets.h. Freezing...");
 
   // Initialize the Iridium 9604
   if (myModule.begin(moduleSerial, 115200) )
@@ -161,126 +590,127 @@ void setup()
     }
   }
 
-  //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+  // Turn the GNSS on, with no aiding: this example provides the aiding data itself.
+  // gpsSetAiding does nothing if the GNSS is already on with the same aiding mode and systems
+  if (myModule.gpsSetAiding(GNSS_AIDING_MODE_NONE, gnssSystems) != IRIDIUM_9604_SUCCESS)
+    freeze("gpsSetAiding failed! Freezing...");
 
-  // Start I2C. Connect to the GNSS.
-
-  Wire.begin(); //Start I2C
-
-  //myGNSS.enableDebugging(); // Uncomment this line to enable helpful debug messages on Serial
-
-  if (myGNSS.begin() == false) //Connect to the Ublox module using Wire port
+  // ZTP and the AssistNow data request
+  uint8_t *assistNowContents = nullptr; // The AssistNow file contents
+  uint8_t *assistNowData = nullptr;     // The MGA messages (after the HTTP header)
+  size_t assistNowDataLen = 0;
+  if (useAssistNow)
   {
-    Serial.println(F("u-blox GPS not detected at default I2C address. Please check wiring. Freezing."));
-    while (1);
-  }
-  Serial.println(F("u-blox module connected"));
+    // Poll UBX-SEC-UNIQID and UBX-MON-VER. ZTP needs both. (For privacy, the unique ID is not printed)
+    uniqidLen = pollUBX(UBX_CLASS_SEC, UBX_SEC_UNIQID, uniqid, sizeof(uniqid));
+    monverLen = pollUBX(UBX_CLASS_MON, UBX_MON_VER, monver, sizeof(monver));
+    if ((uniqidLen == 0) || (monverLen == 0))
+      freeze("Could not poll UBX-SEC-UNIQID and UBX-MON-VER! Freezing...");
+    myPrintf("GNSS: %s\n", (const char *)&monver[6]); // The software version (NULL-terminated)
 
-  myGNSS.setI2COutput(COM_TYPE_UBX); //Turn off NMEA noise
+    // Get the chipcode. It could be cached: but repeat the ZTP request if the AssistNow data request fails
+    static char chipcode[256];
+    static char serviceUrl[256];
+    if (!getChipcode(chipcode, sizeof(chipcode), serviceUrl, sizeof(serviceUrl)))
+      freeze("ZTP failed! Freezing...");
 
-  //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+    if (!getLiveOrbits(chipcode, serviceUrl))
+      freeze("The AssistNow Live Orbits request failed! Freezing...");
+    memset(chipcode, 0, sizeof(chipcode)); // Clear the chipcode from RAM
 
-  // Request the AssistNow data from the server. Data is stored in the Iridium 9604's file system.
-  
-  String theFilename = "assistnow_online.ubx"; // The file that will contain the AssistNow Online data
-  
-  if (getAssistNowOnlineData(theFilename) == false) // See Iridium_9604_AssistNow_Online.ino
-  {
-    Serial.println(F("getAssistNowOnlineData failed! Freezing..."));
-    while (1)
-      ; // Do nothing more    
-  }
-
-  //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
-
-  // Read the AssistNow data from file and push it to the module
-
-  int fileSize;
-  if (myModule.getFileSize(theFilename, &fileSize) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.print(F("getFileSize failed! Freezing..."));
-    while (1)
-      ; // Do nothing more    
-  }
-  
-  Serial.print(F("AssistNow file size is: "));
-  Serial.println(fileSize);
-
-  // Read the data from file
-  char *theAssistData = new char[fileSize];
-  if (myModule.getFileContents(theFilename, theAssistData) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.println(F("getFileContents failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
+    int status = 0;
+    assistNowContents = readHTTPresponse(assistNowFile, &status, &assistNowData, &assistNowDataLen);
+    if (assistNowContents == nullptr)
+      freeze("Could not read the AssistNow data! Freezing...");
+    if ((status != 0) && (status != 200)) // status is 0 if the file has no HTTP status line
+    {
+      myPrintf("The AssistNow request failed! HTTP status: %d\n%s\n", status, (const char *)assistNowData);
+      freeze("Freezing...");
+    }
+    myPrintf("Received %u bytes of AssistNow data\n", (unsigned)assistNowDataLen);
   }
 
-  //prettyPrintChars(theAssistData, fileSize); // Uncomment this line to see the whole file contents (including the HTTP header)
-  
-  // Tell the module to return UBX_MGA_ACK_DATA0 messages when we push the AssistNow data
-  myGNSS.setAckAiding(1);
+  // Restart the GNSS, so we can measure the Time To First Fix: power it off and on again
+  myPrintf("Restarting the GNSS\n");
+  myModule.gpsPower(false);
+  delay(1000);
+  if (myModule.gpsSetAiding(GNSS_AIDING_MODE_NONE, gnssSystems) != IRIDIUM_9604_SUCCESS)
+    freeze("gpsSetAiding failed! Freezing...");
 
-  // Speed things up by setting setI2CpollingWait to 1ms
-  myGNSS.setI2CpollingWait(1);
+  if (coldStart)
+  {
+    // Cold-start the GNSS: send UBX-CFG-RST (class 0x06, ID 0x04) with AT+UGUBX
+    // navBbrMask 0xFFFF: clear the ephemeris, almanac, position, time etc.; resetMode 0x02: controlled software reset (GNSS only)
+    // Note: the Iridium 9604 AT commands manual recommends not resetting the GNSS with UBX messages while it is in use,
+    // as the GNSS configuration may then not match the module's
+    const uint8_t cfgRst[] = {0xFF, 0xFF, 0x02, 0x00};
+    myPrintf("Cold-starting the GNSS\n");
+    if (myModule.sendUBXmessage(UBX_CLASS_CFG, UBX_CFG_RST, cfgRst, sizeof(cfgRst)) != IRIDIUM_9604_SUCCESS)
+      myPrintf("Warning: the cold start (UBX-CFG-RST) failed!\n");
+  }
 
-  // Push all the AssistNow data.
-  //
-  // pushAssistNowData is clever and will only push valid UBX-format data.
-  // It will ignore the HTTP header at the start of the AssistNow file.
-  //
-  // We have called setAckAiding(1) to instruct the module to return MGA-ACK messages.
-  // So, set the pushAssistNowData mgaAck parameter to SFE_UBLOX_MGA_ASSIST_ACK_YES.
-  // Wait for up to 100ms for each ACK to arrive! 100ms is a bit excessive... 7ms is nearer the mark.
-  myGNSS.pushAssistNowData((const uint8_t *)theAssistData, fileSize, SFE_UBLOX_MGA_ASSIST_ACK_YES, 100);
+  // Wait until the GNSS responds
+  bool ready = false;
+  for (int i = 0; (i < 10) && !ready; i++)
+  {
+    delay(500);
+    ready = (pollUBX(UBX_CLASS_SEC, UBX_SEC_UNIQID, uniqid, sizeof(uniqid)) > 0);
+  }
+  if (!ready)
+    freeze("The GNSS is not responding! Freezing...");
 
-  // Delete the memory allocated to store the AssistNow data
-  delete[] theAssistData;
+  if (useAssistNow)
+  {
+    // Enable the MGA-ACKs: set CFG-NAVSPG-ACKAIDING (key 0x10110025) to 1 in RAM with UBX-CFG-VALSET
+    const uint8_t ackAiding[] = {0x00, 0x01, 0x00, 0x00, 0x25, 0x00, 0x11, 0x10, 0x01};
+    uint8_t ack[16];
+    size_t ackLen = 0;
+    if ((myModule.sendUBXmessage(UBX_CLASS_CFG, UBX_CFG_VALSET, ackAiding, sizeof(ackAiding), ack, sizeof(ack), &ackLen) != IRIDIUM_9604_SUCCESS) ||
+      (ackLen < 4) || (ack[2] != 0x05) || (ack[3] != 0x01)) // UBX-ACK-ACK
+      myPrintf("Warning: could not enable CFG-NAVSPG-ACKAIDING\n");
 
-  // Set setI2CpollingWait to 125ms to avoid pounding the I2C bus
-  myGNSS.setI2CpollingWait(125);
+    myPrintf("Sending the AssistNow data to the GNSS\n");
+    pushAssistNowData(assistNowData, assistNowDataLen);
+    free(assistNowContents);
+  }
 
-  // Delete the file after use. This is optional as the Iridium 9604 will automatically overwrite the file.
-  // And you might want to reuse it? AssistNow Online data is valid for 2-4 hours.
-  //if (myModule.deleteFile(theFilename) != IRIDIUM_9604_SUCCESS)
-  //{
-  //  Serial.println(F("Warning: deleteFile failed!"));
-  //}  
+  // Poll UBX-NAV-STATUS once per second. Its ttff field is the Time To First Fix (ms) since the GNSS started.
+  // For privacy, the position is not printed
+  myPrintf("Waiting for the first fix...\n");
+  const char *fixTypes[] = {"No fix", "Dead reckoning", "2D", "3D", "GNSS + dead reckoning", "Time only"};
+  unsigned long start = millis();
+  uint8_t navStatus[64];
+  while ((millis() - start) < 120000)
+  {
+    myModule.bufferedPoll(); // Process any URCs
+    if (pollUBX(UBX_CLASS_NAV, UBX_NAV_STATUS, navStatus, sizeof(navStatus)) > 0)
+    {
+      const uint8_t *payload = &navStatus[6];
+      uint8_t gpsFix = payload[4];
+      uint32_t ttff = (uint32_t)payload[8] | ((uint32_t)payload[9] << 8) | ((uint32_t)payload[10] << 16) | ((uint32_t)payload[11] << 24);
+      uint32_t msss = (uint32_t)payload[12] | ((uint32_t)payload[13] << 8) | ((uint32_t)payload[14] << 16) | ((uint32_t)payload[15] << 24);
+      myPrintf("Time since GNSS start: %lu.%lus  Fix: %s\n", (unsigned long)(msss / 1000), (unsigned long)((msss % 1000) / 100), gpsFix <= 5 ? fixTypes[gpsFix] : "?");
+      if (ttff > 0)
+      {
+        myPrintf("\nTime To First Fix: %lu.%lu seconds (%s)\n", (unsigned long)(ttff / 1000), (unsigned long)((ttff % 1000) / 100), useAssistNow ? "with AssistNow Live Orbits" : "without AssistNow");
+        break;
+      }
+    }
+    else
+      myPrintf("Could not poll UBX-NAV-STATUS\n");
+    delay(1000);
+  }
+  if ((millis() - start) >= 120000)
+    myPrintf("No fix after 120 seconds. Check the antenna and the view of the sky\n");
+
+  myPrintf("\nDone\n");
 }
 
 //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
 
 void loop()
 {
-  // Print the UBX-NAV-PVT data so we can see how quickly the fixType goes to 3D
-  
-  long latitude = myGNSS.getLatitude();
-  Serial.print(F("Lat: "));
-  Serial.print(latitude);
-
-  long longitude = myGNSS.getLongitude();
-  Serial.print(F(" Long: "));
-  Serial.print(longitude);
-  Serial.print(F(" (degrees * 10^-7)"));
-
-  long altitude = myGNSS.getAltitude();
-  Serial.print(F(" Alt: "));
-  Serial.print(altitude);
-  Serial.print(F(" (mm)"));
-
-  byte SIV = myGNSS.getSIV();
-  Serial.print(F(" SIV: "));
-  Serial.print(SIV);
-
-  byte fixType = myGNSS.getFixType();
-  Serial.print(F(" Fix: "));
-  if(fixType == 0) Serial.print(F("No fix"));
-  else if(fixType == 1) Serial.print(F("Dead reckoning"));
-  else if(fixType == 2) Serial.print(F("2D"));
-  else if(fixType == 3) Serial.print(F("3D"));
-  else if(fixType == 4) Serial.print(F("GNSS + Dead reckoning"));
-  else if(fixType == 5) Serial.print(F("Time only"));
-
-  Serial.println();
+  // Nothing to do here
 }
 
 //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=

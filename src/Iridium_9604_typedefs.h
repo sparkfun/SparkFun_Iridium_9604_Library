@@ -529,6 +529,16 @@ typedef enum
   GNSS_AIDING_MODE_POINT_PERFECT = 16 ///< New for the 9604
 } IRIDIUM_9604_gnss_aiding_mode_t;
 
+/** @brief The GNSS aiding requests (+UGAOS). New for the 9604 library. */
+typedef enum
+{
+  GNSS_AIDING_REQUEST_LOCAL_UPLOAD = 0,         ///< Upload the local aiding data (ephemeris, almanac, position, time) from the GNSS to the module
+  GNSS_AIDING_REQUEST_LOCAL_DOWNLOAD = 1,       ///< Download the local aiding data from the module to the GNSS
+  GNSS_AIDING_REQUEST_ASSISTNOW_OFFLINE = 2,    ///< Download the AssistNow Offline file from the server into the module
+  GNSS_AIDING_REQUEST_ASSISTNOW_ONLINE = 4,     ///< Download the AssistNow Online data from the server into the GNSS
+  GNSS_AIDING_REQUEST_ASSISTNOW_AUTONOMOUS = 8  ///< AssistNow Autonomous
+} IRIDIUM_9604_gnss_aiding_request_t;
+
 // ===========================================================================================
 // GNSS NMEA (+UGNMEA)
 // ===========================================================================================

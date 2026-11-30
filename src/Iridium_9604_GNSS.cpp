@@ -132,18 +132,269 @@ IRIDIUM_9604_error_t DevIridium9604::gpsAidingServerConf(const char *primaryServ
   IRIDIUM_9604_error_t err;
   char *command;
 
-  command = iridium_calloc_char(strlen(IRIDIUM_9604_AIDING_SERVER_CONFIGURATION) + 256);
+  command = iridium_calloc_char(strlen(IRIDIUM_9604_AIDING_SERVER_CONFIGURATION) + 600); // Servers up to 254 characters each, plus the token
   if (command == nullptr)
     return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
 
-  sprintf(command, "%s=\"%s\",\"%s\",\"%s\",%d,%d,%d,%d,%d,%d", IRIDIUM_9604_AIDING_SERVER_CONFIGURATION,
-          primaryServer, secondaryServer, authToken,
+  // AT+UGSRV=[<mga_primary_server>],[<mga_secondary_server>],<auth_token>,<days>,<period>,<resolution>,<GNSS_types>,<mode>,<datatype>
+  // If a server is nullptr or empty, it is omitted: the module keeps the stored value (the factory-programmed servers)
+  char primary[260] = "";
+  char secondary[260] = "";
+  if ((primaryServer != nullptr) && (primaryServer[0] != '\0'))
+    snprintf(primary, sizeof(primary), "\"%s\"", primaryServer);
+  if ((secondaryServer != nullptr) && (secondaryServer[0] != '\0'))
+    snprintf(secondary, sizeof(secondary), "\"%s\"", secondaryServer);
+
+  sprintf(command, "%s=%s,%s,\"%s\",%d,%d,%d,%d,%d,%d", IRIDIUM_9604_AIDING_SERVER_CONFIGURATION,
+          primary, secondary, (authToken == nullptr) ? "" : authToken,
           days, period, resolution, gnssTypes, mode, dataType);
 
   err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr,
                                 IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
 
   free(command);
+  return err;
+}
+
+// ===========================================================================================
+// GNSS state, aiding and UBX (+UGPS?, +UGAOS, +UGIND, +UGUBX) - new for the Iridium 9604 library
+// ===========================================================================================
+
+IRIDIUM_9604_error_t DevIridium9604::gpsGetState(bool *on, int *aiding, int *systems)
+{
+  if (on == nullptr)
+    return IRIDIUM_9604_ERROR_INVALID;
+
+  char *command = iridium_calloc_char(strlen(IRIDIUM_9604_GNSS_POWER) + 2);
+  if (command == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  sprintf(command, "%s?", IRIDIUM_9604_GNSS_POWER);
+
+  char *response = iridium_calloc_char(minimumResponseAllocation);
+  if (response == nullptr)
+  {
+    free(command);
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  }
+
+  IRIDIUM_9604_error_t err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, response,
+                                                     IRIDIUM_9604_10_SEC_TIMEOUT);
+
+  if (err == IRIDIUM_9604_ERROR_SUCCESS)
+  {
+    // Response: "+UGPS: 0" (off) or "+UGPS: 1,<aid_mode>,<GNSS_systems>" (on)
+    int mode = 0, aid = 0, sys = 0;
+    char *searchPtr = strstr(response, "+UGPS:");
+    int scanNum = 0;
+    if (searchPtr != nullptr)
+    {
+      searchPtr += strlen("+UGPS:");
+      while (*searchPtr == ' ')
+        searchPtr++;
+      scanNum = sscanf(searchPtr, "%d,%d,%d", &mode, &aid, &sys);
+    }
+    if (scanNum < 1)
+      err = IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
+    else
+    {
+      *on = (mode == 1);
+      if (aiding != nullptr)
+        *aiding = (scanNum >= 2) ? aid : 0;
+      if (systems != nullptr)
+        *systems = (scanNum >= 3) ? sys : 0;
+    }
+  }
+
+  free(command);
+  free(response);
+  return err;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::gpsSetAiding(gnss_aiding_mode_t gnss_aiding, gnss_system_t gnss_sys)
+{
+  bool on = false;
+  int aiding = 0, systems = 0;
+  IRIDIUM_9604_error_t err = gpsGetState(&on, &aiding, &systems);
+  if (err != IRIDIUM_9604_ERROR_SUCCESS)
+    return err;
+
+  // The module returns an error if the aiding mode and systems are unchanged. So check first
+  if (on && (aiding == (int)gnss_aiding) && (systems == (int)gnss_sys))
+    return IRIDIUM_9604_ERROR_SUCCESS;
+
+  char *command = iridium_calloc_char(strlen(IRIDIUM_9604_GNSS_POWER) + 32);
+  if (command == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  sprintf(command, "%s=1,%d,%d", IRIDIUM_9604_GNSS_POWER, (int)gnss_aiding, (int)gnss_sys);
+
+  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr, IRIDIUM_9604_10_SEC_TIMEOUT);
+
+  free(command);
+  return err;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::gpsRequestAiding(IRIDIUM_9604_gnss_aiding_request_t request, unsigned long timeout)
+{
+  char *command = iridium_calloc_char(strlen(IRIDIUM_9604_GNSS_AIDING_REQUEST) + 8);
+  if (command == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  sprintf(command, "%s=%d", IRIDIUM_9604_GNSS_AIDING_REQUEST, (int)request);
+
+  IRIDIUM_9604_error_t err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr, timeout);
+
+  free(command);
+  return err;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::setGNSSAidingIndication(bool enable)
+{
+  char *command = iridium_calloc_char(strlen(IRIDIUM_9604_GNSS_ASSISTED_IND) + 4);
+  if (command == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  sprintf(command, "%s=%d", IRIDIUM_9604_GNSS_ASSISTED_IND, enable ? 1 : 0);
+
+  IRIDIUM_9604_error_t err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr,
+                                                     IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
+
+  free(command);
+  return err;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::sendUBX(const char *ubxHex, char *responseHex, size_t responseHexSize, unsigned long timeout)
+{
+  if (ubxHex == nullptr)
+    return IRIDIUM_9604_ERROR_INVALID;
+  if ((responseHex != nullptr) && (responseHexSize > 0))
+    responseHex[0] = '\0';
+
+  char *command = iridium_calloc_char(strlen(IRIDIUM_9604_GNSS_UBX) + strlen(ubxHex) + 8);
+  if (command == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  sprintf(command, "%s=\"%s\"", IRIDIUM_9604_GNSS_UBX, ubxHex);
+
+  // The response can be split over several "+UGUBX:" lines. Allow for the prefixes, quotes and line endings
+  size_t rawSize = responseHexSize + 256;
+  if (rawSize < (size_t)minimumResponseAllocation)
+    rawSize = minimumResponseAllocation;
+  char *response = iridium_calloc_char(rawSize);
+  if (response == nullptr)
+  {
+    free(command);
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  }
+
+  IRIDIUM_9604_error_t err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, response,
+                                                     timeout, (int)rawSize - 1); // Leave room for the NULL
+
+  if ((err == IRIDIUM_9604_ERROR_SUCCESS) && (responseHex != nullptr) && (responseHexSize > 0))
+  {
+    // Response: +UGUBX: "B56201..." (possibly several lines) or +UGUBX: "no message"
+    // Copy the hex digits from each quoted string. Ignore "no message"
+    size_t outIndex = 0;
+    char *searchPtr = response;
+    while ((searchPtr = strstr(searchPtr, "+UGUBX:")) != nullptr)
+    {
+      searchPtr += strlen("+UGUBX:");
+      char *quote = strchr(searchPtr, '\"');
+      char *lineEnd = strchr(searchPtr, '\n');
+      if ((quote == nullptr) || ((lineEnd != nullptr) && (lineEnd < quote)))
+        continue; // No quoted string on this line
+      searchPtr = quote + 1;
+      // Only use the string if it is all hex digits (and spaces). (Ignore e.g. "no message")
+      bool isHex = true;
+      for (char *p = searchPtr; (*p != '\"') && (*p != '\0'); p++)
+        if (!isxdigit((unsigned char)*p) && (*p != ' '))
+          isHex = false;
+      while ((*searchPtr != '\"') && (*searchPtr != '\0'))
+      {
+        char c = *searchPtr++;
+        if (isHex && isxdigit((unsigned char)c) && (outIndex < (responseHexSize - 1)))
+          responseHex[outIndex++] = c;
+      }
+    }
+    responseHex[outIndex] = '\0';
+  }
+
+  free(command);
+  free(response);
+  return err;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::sendUBXmessage(uint8_t msgClass, uint8_t msgId, const uint8_t *payload, uint16_t payloadLen,
+                                                    uint8_t *response, size_t responseSize, size_t *responseLen, unsigned long timeout)
+{
+  if (responseLen != nullptr)
+    *responseLen = 0;
+  if ((payloadLen > 0) && (payload == nullptr))
+    return IRIDIUM_9604_ERROR_INVALID;
+
+  // Build the message: sync chars, class, ID, length (little-endian), payload, checksum (8-bit Fletcher over class to payload)
+  size_t msgLen = (size_t)payloadLen + 8;
+  char *ubxHex = iridium_calloc_char((msgLen * 2) + 1);
+  if (ubxHex == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  uint8_t ckA = 0, ckB = 0;
+  size_t hexIndex = 0;
+  for (size_t i = 0; i < msgLen; i++)
+  {
+    uint8_t b;
+    if (i == 0)
+      b = 0xB5;
+    else if (i == 1)
+      b = 0x62;
+    else if (i == 2)
+      b = msgClass;
+    else if (i == 3)
+      b = msgId;
+    else if (i == 4)
+      b = (uint8_t)(payloadLen & 0xFF);
+    else if (i == 5)
+      b = (uint8_t)(payloadLen >> 8);
+    else if (i < msgLen - 2)
+      b = payload[i - 6];
+    else if (i == msgLen - 2)
+      b = ckA;
+    else
+      b = ckB;
+    if ((i >= 2) && (i < msgLen - 2))
+    {
+      ckA += b;
+      ckB += ckA;
+    }
+    sprintf(&ubxHex[hexIndex], "%02X", b);
+    hexIndex += 2;
+  }
+
+  size_t responseHexSize = ((response != nullptr) && (responseSize > 0)) ? (responseSize * 2) + 1 : 0;
+  char *responseHex = nullptr;
+  if (responseHexSize > 0)
+  {
+    responseHex = iridium_calloc_char(responseHexSize);
+    if (responseHex == nullptr)
+    {
+      free(ubxHex);
+      return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+    }
+  }
+
+  IRIDIUM_9604_error_t err = sendUBX(ubxHex, responseHex, responseHexSize, timeout);
+
+  if ((err == IRIDIUM_9604_ERROR_SUCCESS) && (responseHex != nullptr))
+  {
+    // Convert the hex back into bytes
+    size_t len = 0;
+    for (size_t i = 0; (responseHex[i] != '\0') && (responseHex[i + 1] != '\0') && (len < responseSize); i += 2)
+    {
+      char pair[3] = {responseHex[i], responseHex[i + 1], '\0'};
+      response[len++] = (uint8_t)strtoul(pair, nullptr, 16);
+    }
+    if (responseLen != nullptr)
+      *responseLen = len;
+  }
+
+  free(ubxHex);
+  if (responseHex != nullptr)
+    free(responseHex);
   return err;
 }
 

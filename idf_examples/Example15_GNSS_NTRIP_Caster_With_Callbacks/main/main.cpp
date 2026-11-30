@@ -15,6 +15,10 @@
  * SparkFun u-blox GNSS v4 library. It uses the socket read callback, and GNSS callbacks for GGA and PVT.
  * This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
  *
+ * Why an external GNSS? The u-blox M10 GNSS built-in to the Iridium 9604 cannot use RTK corrections: its firmware does
+ * not support RTCM. (u-blox: "The firmware does not support any version of the RTCM standard".) It is a single-band
+ * (L1) receiver, so it cannot achieve an RTK fix. AT+UGUBX could pass UBX messages to it, but not RTCM.
+ *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
  *

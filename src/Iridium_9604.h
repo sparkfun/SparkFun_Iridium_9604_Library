@@ -304,6 +304,17 @@ public:
    */
   void setSIMstateReportCallback(void (*simStateRequestCallback)(IRIDIUM_9604_sim_states_t state));
   /**
+   * @brief Set the callback for the assisted GNSS indication URC (+UUGIND). Enable the URC with setGNSSAidingIndication(true).
+   *
+   * @param gnssAidingCallback The callback: aidMode, result. aidMode 0: result is the activated GNSS systems
+   * (IRIDIUM_9604_gnss_system_t values added together). Otherwise aidMode is the aiding mode (1 = local aiding,
+   * 2 = AssistNow Offline, 4 = AssistNow Online, 8 = AssistNow Autonomous) and result is the result of the aiding
+   * operation: 0 = no error. (1 = wrong URL; 2 = HTTP error; 3 to 7 = socket / connection / DNS errors; 8 = file
+   * system error; 9 = generic error; 10 = no answer from GNSS; 16 = authentication token missing. See the 9604 AT
+   * commands manual, +UGIND.)
+   */
+  void setGNSSAidingCallback(void (*gnssAidingCallback)(int aidMode, int result));
+  /**
    * @brief Set the callback for the ping result URC (+UUPING). See ping().
    *
    * @param pingRequestCallback The callback: retry number, ping size, remote host name, remote IP address, time to live, round trip time (ms).
@@ -1620,8 +1631,8 @@ public:
   /**
    * @brief Configure the u-blox AssistNow aiding server (AT+UGSRV).
    *
-   * @param primaryServer The primary server.
-   * @param secondaryServer The secondary server.
+   * @param primaryServer The primary server. nullptr or "" to keep the stored server (the factory-programmed server).
+   * @param secondaryServer The secondary server. nullptr or "" to keep the stored server.
    * @param authToken The AssistNow authentication token.
    * @param days The number of days of data.
    * @param period The period (weeks).
@@ -1634,6 +1645,81 @@ public:
   IRIDIUM_9604_error_t gpsAidingServerConf(const char *primaryServer, const char *secondaryServer, const char *authToken,
                                       unsigned int days = 14, unsigned int period = 4, unsigned int resolution = 1,
                                       unsigned int gnssTypes = 65, unsigned int mode = 0, unsigned int dataType = 15);
+
+  // GNSS state, aiding and UBX - new for the Iridium 9604 library. The 9604 contains a u-blox M10 GNSS
+  /**
+   * @brief Read the GNSS state (AT+UGPS?).
+   *
+   * @param on Returns true if the GNSS is powered on.
+   * @param aiding If not nullptr, returns the aiding mode (IRIDIUM_9604_gnss_aiding_mode_t values added together). 0 if off.
+   * @param systems If not nullptr, returns the GNSS systems (IRIDIUM_9604_gnss_system_t values added together). 0 if off.
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t gpsGetState(bool *on, int *aiding = nullptr, int *systems = nullptr);
+  /**
+   * @brief Power the GNSS on with the chosen aiding mode and GNSS systems (AT+UGPS=1,\<aid_mode\>,\<GNSS_systems\>).
+   *
+   * Unlike gpsPower(), this changes the aiding mode and systems if the GNSS is already on. (The aiding mode can be
+   * changed without powering off the GNSS.) Does nothing if the GNSS is already on with the same aiding mode and systems.
+   *
+   * @param gnss_aiding The aiding mode: IRIDIUM_9604_gnss_aiding_mode_t values added together (cast the sum).
+   * @param gnss_sys The GNSS systems: IRIDIUM_9604_gnss_system_t values added together (cast the sum).
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t gpsSetAiding(gnss_aiding_mode_t gnss_aiding,
+                                    gnss_system_t gnss_sys = (gnss_system_t)(GNSS_SYSTEM_GPS | GNSS_SYSTEM_SBAS));
+  /**
+   * @brief Request a GNSS aiding operation (AT+UGAOS): e.g. download the AssistNow Online data into the GNSS.
+   *
+   * The AssistNow requests need the LTE-M connection, and the token set with gpsAidingServerConf(). The command
+   * returns when the data is valid or an error occurs. With setGNSSAidingIndication(true), the result is also
+   * reported by the +UUGIND URC (see setGNSSAidingCallback()).
+   *
+   * @param request The request: GNSS_AIDING_REQUEST_ASSISTNOW_ONLINE etc.
+   * @param timeout The timeout (ms).
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t gpsRequestAiding(IRIDIUM_9604_gnss_aiding_request_t request, unsigned long timeout = IRIDIUM_9604_2_MIN_TIMEOUT);
+  /**
+   * @brief Enable or disable the assisted GNSS indication URC (AT+UGIND). See setGNSSAidingCallback().
+   *
+   * @param enable true to enable the +UUGIND URC.
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t setGNSSAidingIndication(bool enable = true);
+  /**
+   * @brief Send a UBX message to the GNSS, as a hex string, and return its response (AT+UGUBX).
+   *
+   * The GNSS must be on. The module calculates the checksum, so the last two bytes can be anything. Spaces are allowed.
+   * A poll returns the requested message; a configuration message returns UBX-ACK-ACK or -NAK; an input message
+   * returns nothing ("no message"). If the GNSS returns more than one message, only the first is returned.
+   * The length of ubxHex is limited by the AT command line length.
+   *
+   * @param ubxHex The UBX message in hex: e.g. "B5620A0400000E34" (poll UBX-MON-VER).
+   * @param responseHex If not nullptr, returns the response message in hex (spaces removed). Empty if there is no response.
+   * @param responseHexSize The size of responseHex (including the NULL).
+   * @param timeout The timeout (ms). The module times out after 10 s.
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t sendUBX(const char *ubxHex, char *responseHex = nullptr, size_t responseHexSize = 0,
+                               unsigned long timeout = IRIDIUM_9604_10_SEC_TIMEOUT + 1000);
+  /**
+   * @brief Send a UBX message to the GNSS and return its response, as bytes (AT+UGUBX). See sendUBX().
+   *
+   * @param msgClass The UBX message class: e.g. 0x0A (MON).
+   * @param msgId The UBX message ID: e.g. 0x04 (VER).
+   * @param payload The payload. nullptr if payloadLen is 0 (e.g. for a poll).
+   * @param payloadLen The payload length.
+   * @param response If not nullptr, returns the complete response message: 0xB5 0x62, class, ID, length (2 bytes,
+   * little-endian), payload, checksum (2 bytes).
+   * @param responseSize The size of response.
+   * @param responseLen If not nullptr, returns the number of bytes stored in response. 0 if there is no response.
+   * @param timeout The timeout (ms).
+   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
+   */
+  IRIDIUM_9604_error_t sendUBXmessage(uint8_t msgClass, uint8_t msgId, const uint8_t *payload, uint16_t payloadLen,
+                                      uint8_t *response = nullptr, size_t responseSize = 0, size_t *responseLen = nullptr,
+                                      unsigned long timeout = IRIDIUM_9604_10_SEC_TIMEOUT + 1000);
 
   // File system
   // TO DO: add full support for file tags. Default tag to USER
