@@ -110,7 +110,7 @@ void setup()
   }
 
   Serial.println();
-  Serial.println(F("*** Set the Serial Monitor line ending to Newline ***"));
+  Serial.println(F("*** Set the Serial Monitor line ending to Carriage Return ***"));
 }
 
 void loop()
@@ -120,16 +120,20 @@ void loop()
   boolean keepGoing = true;
   
   Serial.println();
-  Serial.println(F("Enter the destination number (followed by LF / Newline): "));
+  Serial.println(F("Enter the destination number (followed by CR / Carriage Return): "));
   
   while (keepGoing)
   {
     if (Serial.available())
     {
       char c = Serial.read();
-      if (c == '\n')
+      if (c == '\r')
       {
-        keepGoing = false; // Stop if we receive a newline
+        keepGoing = false; // Stop if we receive a CR
+      }
+      else if (c == '\n')
+      {
+        // Ignore LF (if the terminal sends CR LF)
       }
       else
       {
@@ -140,16 +144,20 @@ void loop()
   
   keepGoing = true;
   Serial.println();
-  Serial.println(F("Enter the message (followed by LF): "));
+  Serial.println(F("Enter the message (followed by CR / Carriage Return): "));
   
   while (keepGoing)
   {
     if (Serial.available())
     {
       char c = Serial.read();
-      if (c == '\n')
+      if (c == '\r')
       {
-        keepGoing = false; // Stop if we receive a newline
+        keepGoing = false; // Stop if we receive a CR
+      }
+      else if (c == '\n')
+      {
+        // Ignore LF (if the terminal sends CR LF)
       }
       else
       {
@@ -158,7 +166,7 @@ void loop()
     }
   }
 
-  // Once we receive a newline, send the text.
+  // Once we receive a CR, send the text.
   Serial.println("Sending: \"" + message + "\" to " + destinationNumber);
   // Call myModule.sendSMS(String number, String message) to send an SMS message.
   if (myModule.sendSMS(destinationNumber, message) == IRIDIUM_9604_SUCCESS)

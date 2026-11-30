@@ -123,7 +123,7 @@ void setup()
 
   // Wait for user to press key to begin
   Serial.println(F("Iridium 9604 Example"));
-  Serial.println(F("Wait for the Iridium 9604 NI LED to light up - then press any key to begin"));
+  Serial.println(F("Press any key to begin"));
   
   while (!Serial.available()) // Wait for the user to press a key (send any serial character)
     ;

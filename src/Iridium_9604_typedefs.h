@@ -52,7 +52,7 @@
 // This needs to be large enough to hold the response you're expecting plus and URC's that may arrive during the timeout
 #define minimumResponseAllocation 128 ///< The minimum response buffer size (bytes).
 
-#define IRIDIUM_9604_NUM_SOCKETS 6 ///< The number of sockets.
+#define IRIDIUM_9604_NUM_SOCKETS 7 ///< The number of sockets: 0-6 (9604 AT manual, <socket> range).
 
 #define NUM_SUPPORTED_BAUD 8 ///< The number of supported baud rates.
 const unsigned long IRIDIUM_9604_SUPPORTED_BAUD[NUM_SUPPORTED_BAUD] = ///< The supported baud rates.

@@ -11,9 +11,10 @@
  *
  * This example demonstrates how to ping-pong binary data from a Iridium 9604 to UDP Echo Server using multiple UDP sockets.
  *
- * The PDP profile is read from NVM. Please make sure you have run examples 4 & 7 previously to set up the profile.
+ * The Iridium 9604 uses the PDP context set by AT+UDCONF=19 (normally cid 1), which the network activates during
+ * the LTE attach. The code checks it is active. (Example7_CheckPDPContext shows the details.)
  *
- * The code asks for the IP Address to ping
+ * The code asks for the IP Address to ping - the UDP echo server in `Utils`
  * The code then opens multiple UDP sockets using the base port number UDP_PORT_BASE
  * The code sends an initial "Ping" (Binary 0x00, 0x01, 0x02, 0x03) on all sockets using socketWriteUDP (+USOST)
  * The code polls continuously. When a +UUSORF URC message is received, data is read and passed to the socketReadCallbackPlus.
@@ -21,28 +22,26 @@
  * The Ping-Pong repeats 20 times
  * The socket is closed after the 20th Ping is sent
  *
- * This example needs an external UDP Echo Server. E.g. Python running on your home computer.
- * Here's a quick how-to (assuming you are familiar with Python):
- *   Open up a Python editor on your computer
- *   Copy the Multi_UDP_Echo.py from the GitHub repo Utils folder: https://github.com/sparkfun/SparkFun_u-blox_SARA-R5_Arduino_Library/tree/main/Utils
- *   Log in to your router
- *   Find your computer's local IP address (usually 192.168.0.something)
- *   Go into your router's Security / Port Forwarding settings:
+ * This example needs an external UDP Echo Server: e.g. the one in this library's Utils folder, running on your computer.
+ * The server echoes back whatever it receives: the 9604 sends "Ping", gets "Ping" back and replies "Pong",
+ * gets "Pong" back and replies "Ping", and so on.
+ * Here's a quick how-to:
+ *   Install Python 3 on your computer
+ *   Copy Multi_UDP_Echo.py from the library Utils folder: https://github.com/sparkfun/SparkFun_Iridium_9604_Library/tree/main/Utils
+ *   Find your computer's local IP address (usually 192.168.x.x. On Windows, run: ipconfig)
+ *   Log in to your router and go to its Port Forwarding (or Virtual Server) settings:
  *     Create a new port forwarding rule
- *     The IP address is your local IP address
- *     Set the local port range to 1200-1206 (if you changed UDP_PORT_BASE, use that port number instead)
- *     Set the external port range to 1200-1206
- *     Set the protocol to UDP (or BOTH)
+ *     The IP address is your computer's local IP address
+ *     Set the internal and external ports to 1200-1204 (if you changed UDP_PORT_BASE or numConnections, change these to match)
+ *     Set the protocol to UDP
  *     Enable the rule
- *   This will open up a direct connection from the outside world, through your router, to ports 1200-1206 on your computer
- *     Remember to lock them down again when you're done!
- *   Edit the Python code and change 'HOST' to your local IP number:
- *     HOST = '192.168.0.nnn'
- *   Run the Python code
- *   Ask Google for your computer's public IP address:
- *     Google "what is my IP address"
+ *   This opens a direct connection from the outside world, through your router, to ports 1200-1204 on your computer
+ *     Remember to delete the rule again when you're done!
+ *   Run the server: python Multi_UDP_Echo.py  (add --ports N if you changed numConnections)
+ *     Allow Python through your computer's firewall if it asks
+ *   Find your public IP address: search for "what is my IP address"
  *   Run this code
- *   Enter your computer's public IP address when asked
+ *   Enter your public IP address when asked
  *   Sit back and watch the ping-pong!
  *   The code will stop after 20 Pings+Echos and 20 Pongs+Echos on each port
  *     On 5 ports, that's 400 UDP transfers in total!
@@ -213,7 +212,7 @@ void setup()
 
   // Wait for user to press key to begin
   Serial.println(F("Iridium 9604 Example"));
-  Serial.println(F("Wait until the Iridium 9604's NI LED lights up - then press any key to begin"));
+  Serial.println(F("Press any key to begin"));
   
   while (!Serial.available()) // Wait for the user to press a key (send any serial character)
     ;
@@ -307,7 +306,7 @@ void setup()
   
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
 
-  Serial.println(F("\r\nPlease enter the IP number you want to ping (nnn.nnn.nnn.nnn followed by LF / Newline): "));
+  Serial.println(F("\r\nPlease enter the IP number you want to ping (nnn.nnn.nnn.nnn followed by CR / Carriage Return): "));
 
   char c = 0;
   bool selected = false;
@@ -318,7 +317,11 @@ void setup()
   {
     while (!Serial.available()) ; // Wait for a character to arrive
     c = Serial.read(); // Read it
-    if (c == '\n') // Is it a LF?
+    if (c == '\r')
+      Serial.println(); // Echo the CR as a new line
+    else if (c >= ' ')
+      Serial.write(c); // Echo the character, so you can see what you typed
+    if (c == '\r') // Is it a CR?
     {
       theAddress[field] = val; // Store the current value
       if (field == 3)
@@ -352,6 +355,14 @@ void setup()
   Serial.print(theAddress[2]);
   Serial.print(F("."));
   Serial.println(theAddress[3]);
+
+  Serial.print(F("This test will send ~"));
+  Serial.print(pingPongLimit);
+  Serial.print(F(" Pings on each of the "));
+  Serial.print(numConnections);
+  Serial.print(F(" sockets, then close the sockets and end. (The sockets are also closed after "));
+  Serial.print(timeLimit / 1000);
+  Serial.println(F(" seconds.)"));
   
   // Open the sockets
   for (int i = 0; i < numConnections; i++)
@@ -398,6 +409,21 @@ void loop()
       socketNum[i] = -1;
     }
   }
+
+  // Print a message when all the sockets are closed
+  static bool testComplete = false;
+  if (!testComplete)
+  {
+    bool allClosed = true;
+    for (int i = 0; i < numConnections; i++)
+      if (socketNum[i] >= 0)
+        allClosed = false;
+    if (allClosed)
+    {
+      Serial.println(F("\r\nTest complete: all the sockets are closed."));
+      testComplete = true;
+    }
+  }
 } // /loop()
 
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
@@ -406,12 +432,13 @@ void loop()
 // Note: the socket must be open. ERRORs will be returned if the socket is closed.
 void printSocketParameters(int socket)
 {
+  // Each value is read before its label is printed, so any debug messages do not appear in the middle of the line
   Serial.print(F("\r\nSocket parameters for socket: "));
   Serial.println(socket);
   
-  Serial.print(F("Socket type: "));
   IRIDIUM_9604_socket_protocol_t socketType;
   myModule.querySocketType(socket, &socketType);
+  Serial.print(F("Socket type: "));
   if (socketType == IRIDIUM_9604_TCP)
     Serial.println(F("TCP"));
   else if (socketType == IRIDIUM_9604_UDP)
@@ -419,13 +446,13 @@ void printSocketParameters(int socket)
   else
     Serial.println(F("UNKNOWN! (Error!)"));
   
-  Serial.print(F("Total bytes sent: "));
   uint32_t bytesSent;
   myModule.querySocketTotalBytesSent(socket, &bytesSent);
+  Serial.print(F("Total bytes sent: "));
   Serial.println(bytesSent);
   
-  Serial.print(F("Total bytes received: "));
   uint32_t bytesReceived;
   myModule.querySocketTotalBytesReceived(socket, &bytesReceived);
+  Serial.print(F("Total bytes received: "));
   Serial.println(bytesReceived);
 }

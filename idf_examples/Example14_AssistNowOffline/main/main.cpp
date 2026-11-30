@@ -433,7 +433,7 @@ extern "C" void app_main(void)
     vTaskDelay(pdMS_TO_TICKS(1000));
 
     printf("Iridium 9604 Example\n");
-    waitForKey("Wait for the Iridium 9604 NI LED to light up - then press any key to begin");
+    waitForKey("Press any key to begin");
 
     // myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
 

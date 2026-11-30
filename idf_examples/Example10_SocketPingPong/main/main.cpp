@@ -12,6 +12,8 @@
  *
  * This example demonstrates how to transfer data from one Iridium 9604 (or SARA-R5) to another using TCP sockets.
  * Choose Ping or Pong, and enter the remote IP address, on the console.
+ * Most mobile operators block incoming connections, so the "Pong" will usually not work. To test with one module,
+ * choose "Ping" and use the TCP echo server Utils/Multi_TCP_Echo.py on your computer. See README.md
  * This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
  *
  * Feel like supporting open source hardware?
@@ -280,11 +282,13 @@ static bool askPingOrPong(void)
         if (selection == 1)
         {
             printf("\nPing selected!\n");
+            printf("The Ping will send ~%d Pings, then close the socket and end the test.\n", pingPongLimit);
             return true;
         }
         if (selection == 2)
         {
             printf("\nPong selected!\n");
+            printf("The Pong will reply to Pings for %lu seconds, then close the socket and end the test.\n", timeLimit / 1000);
             return false;
         }
         printf("Invalid choice. Please try again:\n");
@@ -314,9 +318,9 @@ static SfeIPAddress askIPAddress(void)
 static void connectToNetwork(void)
 {
     printf("Iridium 9604 Example\n");
-    waitForKey("Wait until the Iridium 9604's NI LED lights up - then press any key to begin");
+    waitForKey("Press any key to begin");
 
-    // myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
+    myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
 
     beginModule(myModule);
     selectRAT(myModule, IRIDIUM_9604_RAT_LTE_CAT_M1);
@@ -434,6 +438,7 @@ extern "C" void app_main(void)
             {
                 printSocketParameters(socketNum);
                 myModule.socketClose(socketNum); // Close the socket - no more pings will be sent
+                printf("\nTest complete: ~%d Pings sent. The socket is closed.\n", pingPongLimit);
                 freeze(nullptr);
             }
         }
@@ -443,6 +448,7 @@ extern "C" void app_main(void)
             {
                 printSocketParameters(socketNum);
                 myModule.socketClose(socketNum); // Close the socket - no more pongs will be sent
+                printf("\nTest complete: %lu seconds have passed. The socket is closed.\n", timeLimit / 1000);
                 freeze(nullptr);
             }
         }

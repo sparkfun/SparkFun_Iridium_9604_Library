@@ -13,7 +13,8 @@
  *   * Request AssistNow Online data from the u-blox server
  *   * Provide assistance data to an external u-blox GNSS module over I2C (not to the one built-in to the Iridium 9604)
  *
- * The PDP profile is read from NVM. Please make sure you have run examples 4 & 7 previously to set up the profile.
+ * The Iridium 9604 uses the PDP context set by AT+UDCONF=19 (normally cid 1), which the network activates during
+ * the LTE attach. The code checks it is active. (Example7_CheckPDPContext shows the details.)
  *
  * You will need to have a token to be able to access Thingstream. See the AssistNow README for more details:
  * https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4
@@ -90,7 +91,7 @@ void setup()
 
   // Wait for user to press key to begin
   Serial.println(F("Iridium 9604 Example"));
-  Serial.println(F("Wait for the Iridium 9604 NI LED to light up - then press any key to begin"));
+  Serial.println(F("Press any key to begin"));
   
   while (!Serial.available()) // Wait for the user to press a key (send any serial character)
     ;

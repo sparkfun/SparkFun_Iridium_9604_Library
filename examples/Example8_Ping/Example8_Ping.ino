@@ -159,10 +159,10 @@ void setup()
   }
 
   Serial.println();
-  Serial.println(F("*** Set the Serial Monitor line ending to Newline ***"));
+  Serial.println(F("*** Set the Serial Monitor line ending to Carriage Return ***"));
 
   Serial.println();
-  Serial.println(F("Enter the name of the server you want to ping (followed by LF / Newline): "));
+  Serial.println(F("Enter the name of the server you want to ping (followed by CR / Carriage Return): "));
 
   // Set a callback to process the Ping result
   myModule.setPingCallback(&processPingResult);
@@ -173,9 +173,9 @@ void loop()
   if (Serial.available())
   {
     char c = Serial.read();
-    if (c == '\n')
+    if (c == '\r')
     {
-      // Newline received so let's do that ping!
+      // CR received so let's do that ping!
       myModule.ping(pingMe); // Use the default parameters
       
       // Use custom parameters
@@ -186,6 +186,10 @@ void loop()
       //myModule.ping(pingMe, retries, p_size, timeout, ttl);
       
       pingMe = ""; // Clear the server name for the next try
+    }
+    else if (c == '\n')
+    {
+      // Ignore LF (if the terminal sends CR LF)
     }
     else
     {

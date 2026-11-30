@@ -10,8 +10,9 @@
  *
  * ESP-IDF version of the Arduino example Example10_SocketPingPong_MultipleUDP.ino
  *
- * This example demonstrates how to transfer data from one Iridium 9604 (or SARA-R5) to another using multiple UDP sockets.
- * Choose Ping or Pong, and enter the remote IP address, on the console.
+ * This example demonstrates how to ping-pong binary data with a UDP echo server using multiple UDP sockets.
+ * Enter the IP address of the UDP echo server on the console.
+ * This example needs a UDP echo server, e.g. Utils/Multi_UDP_Echo.py running on your computer. See README.md
  * This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
  *
  * Feel like supporting open source hardware?
@@ -244,9 +245,9 @@ static SfeIPAddress askIPAddress(void)
 static void connectToNetwork(void)
 {
     printf("Iridium 9604 Example\n");
-    waitForKey("Wait until the Iridium 9604's NI LED lights up - then press any key to begin");
+    waitForKey("Press any key to begin");
 
-    // myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
+    myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
 
     beginModule(myModule);
     selectRAT(myModule, IRIDIUM_9604_RAT_LTE_CAT_M1);
@@ -363,6 +364,8 @@ extern "C" void app_main(void)
 
     // Both modules send pings. Start them at about the same time
     SfeIPAddress theAddress = askIPAddress();
+    printf("This test will send ~%d Pings on each of the %d sockets, then close the sockets and end. "
+           "(The sockets are also closed after %lu seconds.)\n", pingPongLimit, numConnections, timeLimit / 1000);
 
     // Open the sockets
     for (int i = 0; i < numConnections; i++)
@@ -385,6 +388,7 @@ extern "C" void app_main(void)
     }
 
     unsigned long startTime = millis(); // Record that start time
+    bool testComplete = false;
 
     while (true)
     {
@@ -398,6 +402,20 @@ extern "C" void app_main(void)
                 printf("\nClosing socket %d\n", socketNum[i]);
                 myModule.socketClose(socketNum[i]); // Close the socket
                 socketNum[i] = -1;
+            }
+        }
+
+        // Print a message when all the sockets are closed
+        if (!testComplete)
+        {
+            bool allClosed = true;
+            for (int i = 0; i < numConnections; i++)
+                if (socketNum[i] >= 0)
+                    allClosed = false;
+            if (allClosed)
+            {
+                printf("\nTest complete: all the sockets are closed.\n");
+                testComplete = true;
             }
         }
 

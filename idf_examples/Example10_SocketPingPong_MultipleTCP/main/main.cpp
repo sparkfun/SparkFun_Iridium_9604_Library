@@ -12,6 +12,8 @@
  *
  * This example demonstrates how to transfer data from one Iridium 9604 (or SARA-R5) to another using multiple TCP sockets.
  * Choose Ping or Pong, and enter the remote IP address, on the console.
+ * Most mobile operators block incoming connections, so the "Pong" will usually not work. To test with one module,
+ * choose "Ping" and use the TCP echo server Utils/Multi_TCP_Echo.py on your computer. See README.md
  * This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
  *
  * Feel like supporting open source hardware?
@@ -214,6 +216,8 @@ static const int pingPongLimit = 20;
 static const unsigned long timeLimit = 120000; // 120 seconds
 
 static volatile int socketNum[numConnections]; // Record the socket numbers. -1 indicates the socket is invalid or closed.
+// Record which connections have finished. (The socket numbers are kept, so late data on a finished connection is recognised.)
+static volatile bool finished[numConnections];
 
 // Print the socket parameters
 static void printSocketParameters(int socket)
@@ -281,11 +285,14 @@ static bool askPingOrPong(void)
         if (selection == 1)
         {
             printf("\nPing selected!\n");
+            printf("The Ping will send ~%d Pings on each of the %d sockets, then end the test.\n", pingPongLimit, numConnections);
+            printf("(The sockets are left open. The remote end closes them when it times out.)\n");
             return true;
         }
         if (selection == 2)
         {
             printf("\nPong selected!\n");
+            printf("The Pong will reply to Pings for %lu seconds, then close the sockets and end the test.\n", timeLimit / 1000);
             return false;
         }
         printf("Invalid choice. Please try again:\n");
@@ -315,7 +322,7 @@ static SfeIPAddress askIPAddress(void)
 static void connectToNetwork(void)
 {
     printf("Iridium 9604 Example\n");
-    waitForKey("Wait until the Iridium 9604's NI LED lights up - then press any key to begin");
+    waitForKey("Press any key to begin");
 
     // myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
 
@@ -411,6 +418,7 @@ extern "C" void app_main(void)
         pingCount[i] = 0;
         pongCount[i] = 0;
         socketNum[i] = -1;
+        finished[i] = false;
     }
 
     connectToNetwork();
@@ -465,6 +473,7 @@ extern "C" void app_main(void)
     }
 
     unsigned long startTime = millis(); // Record that start time
+    bool testComplete = false;
 
     while (true)
     {
@@ -474,20 +483,38 @@ extern "C" void app_main(void)
         {
             if (iAmPing) // Ping - stop when we've reached pingPongLimit
             {
-                if ((pingCount[i] >= pingPongLimit) && (socketNum[i] >= 0))
+                if ((pingCount[i] >= pingPongLimit) && (!finished[i]))
                 {
                     printSocketParameters(socketNum[i]);
-                    socketNum[i] = -1;
+                    finished[i] = true; // Leave the socket open. The remote end closes it when it times out
                 }
             }
             else // Pong - close the socket when we've reached the timeLimit
             {
-                if ((millis() - startTime > timeLimit) && (socketNum[i] >= 0))
+                if ((millis() - startTime > timeLimit) && (!finished[i]))
                 {
-                    printSocketParameters(socketNum[i]);
-                    myModule.socketClose(socketNum[i]); // Close the socket
-                    socketNum[i] = -1;
+                    if (socketNum[i] >= 0)
+                    {
+                        printSocketParameters(socketNum[i]);
+                        myModule.socketClose(socketNum[i]); // Close the socket
+                        socketNum[i] = -1;
+                    }
+                    finished[i] = true;
                 }
+            }
+        }
+
+        // Print a message when all the sockets are finished
+        if (!testComplete)
+        {
+            bool allFinished = true;
+            for (int i = 0; i < numConnections; i++)
+                if (!finished[i])
+                    allFinished = false;
+            if (allFinished)
+            {
+                printf("\nTest complete!\n");
+                testComplete = true;
             }
         }
 

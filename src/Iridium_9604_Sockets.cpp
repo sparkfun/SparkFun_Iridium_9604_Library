@@ -80,7 +80,18 @@ int DevIridium9604::socketOpen(IRIDIUM_9604_socket_protocol_t protocol, unsigned
 
   responseStart += strlen("+USOCR:"); //  Move searchPtr to first char
   while (*responseStart == ' ') responseStart++; // skip spaces
-  sscanf(responseStart, "%d", &sockId);
+  if ((sscanf(responseStart, "%d", &sockId) != 1) || (sockId < 0) || (sockId >= IRIDIUM_9604_NUM_SOCKETS))
+  {
+    if (_printDebug == true)
+    {
+      debugPrint("socketOpen: invalid socket: {");
+      debugPrint(response);
+      debugPrintln("}");
+    }
+    free(command);
+    free(response);
+    return -1;
+  }
   _lastSocketProtocol[sockId] = (int)protocol;
 
   free(command);
@@ -920,7 +931,8 @@ IRIDIUM_9604_error_t DevIridium9604::querySocketType(int socket, IRIDIUM_9604_so
     }
 
     *protocol = (IRIDIUM_9604_socket_protocol_t)paramVal;
-    _lastSocketProtocol[socketStore] = paramVal;
+    if ((socketStore >= 0) && (socketStore < IRIDIUM_9604_NUM_SOCKETS))
+      _lastSocketProtocol[socketStore] = paramVal;
   }
 
   free(command);

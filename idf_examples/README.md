@@ -77,10 +77,10 @@ The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only o
 | Example7_CheckPDPContext | Lists the PDP contexts. Checks the context used by the internal TCP/IP stack (AT+UDCONF=19, normally cid 1) is active, and prints its IP address. (The 9604 does not support the SARA-R5 data profiles: the following examples do the same check) | |
 | Example8_Ping | Pings the server you enter on the console, using the ping URC callback | |
 | Example9_ThingSpeak | HTTP POST to ThingSpeak, using the HTTP URC callback | ThingSpeak API key |
-| Example10_SocketPingPong | TCP ping-pong between two modules, using the socket URC callbacks | Port |
+| Example10_SocketPingPong | TCP ping-pong between two modules - or with the TCP echo server in `Utils` - using the socket URC callbacks | Port |
 | Example10_SocketPingPong_BinaryTCP | As Example10, with binary data and `setSocketReadCallbackPlus` | Port |
 | Example10_SocketPingPong_MultipleTCP | As Example10, using 5 TCP sockets | Base port |
-| Example10_SocketPingPong_MultipleUDP | Ping-pong using 5 UDP sockets | Base port |
+| Example10_SocketPingPong_MultipleUDP | Ping-pong with the UDP echo server in `Utils`, using 5 UDP sockets | Base port |
 | Example11_Clock | Reads the module clock | |
 | Example12_AssistNowOnline | Downloads u-blox AssistNow Online data via HTTP and pushes it to an external u-blox GNSS (I2C) | AssistNow token, I2C pins |
 | Example13_SetClockWithNTP | Sets the module clock from an NTP server, using a UDP socket | NTP server |

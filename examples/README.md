@@ -1,6 +1,6 @@
 # SparkFun Iridium 9604: Arduino Examples
 
-Open these from the Arduino IDE: File \ Examples \ SparkFun Iridium 9604. The examples connect to the Iridium 9604 using `Serial1` (change `#define moduleSerial Serial1` if required). On STM32 boards, where the STM32duino core only creates the generic `Serial` by default, the examples create a serial port on USART1 (using your board's default USART1 pins) instead and print to `Serial` at 115200 baud. SoftwareSerial is not supported. Most wait for a key press before they start. The interactive examples read text from the Serial Monitor: set the line ending to Newline.
+Open these from the Arduino IDE: File \ Examples \ SparkFun Iridium 9604. The examples connect to the Iridium 9604 using `Serial1` (change `#define moduleSerial Serial1` if required). On STM32 boards, where the STM32duino core only creates the generic `Serial` by default, the examples create a serial port on USART1 (using your board's default USART1 pins) instead and print to `Serial` at 115200 baud. SoftwareSerial is not supported. Most wait for a key press before they start. The interactive examples read text from the Serial Monitor (or a terminal such as Tera Term) and expect each entry to end with a Carriage Return: set the Serial Monitor line ending to Carriage Return (Both NL & CR also works).
 
 The ESP-IDF versions of these examples are in [idf_examples](../idf_examples).
 
@@ -19,10 +19,10 @@ The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only o
 | Example7_CheckPDPContext | Lists the PDP contexts. Checks the context used by the internal TCP/IP stack (AT+UDCONF=19, normally cid 1) is active, and prints its IP address. (The 9604 does not support the SARA-R5 data profiles: the following examples do the same check) | |
 | Example8_Ping | Pings the server you enter on the console, using the ping URC callback | |
 | Example9_ThingSpeak | HTTP POST to ThingSpeak, using the HTTP URC callback | ThingSpeak API key |
-| Example10_SocketPingPong | TCP ping-pong between two modules, using the socket URC callbacks | Port |
+| Example10_SocketPingPong | TCP ping-pong between two modules - or with the TCP echo server in `Utils` - using the socket URC callbacks | Port |
 | Example10_SocketPingPong_BinaryTCP | As Example10, with binary data and `setSocketReadCallbackPlus` | Port |
 | Example10_SocketPingPong_MultipleTCP | As Example10, using 5 TCP sockets | Base port |
-| Example10_SocketPingPong_MultipleUDP | Ping-pong using 5 UDP sockets | Base port |
+| Example10_SocketPingPong_MultipleUDP | Ping-pong with the UDP echo server in `Utils`, using 5 UDP sockets | Base port |
 | Example11_Clock | Reads the module clock | |
 | Example12_AssistNowOnline | Downloads u-blox AssistNow Online data via HTTP and pushes it to an external u-blox GNSS (I2C) | AssistNow token, I2C pins |
 | Example13_SetClockWithNTP | Sets the module clock from an NTP server, using a UDP socket | NTP server |
@@ -33,6 +33,61 @@ The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only o
 | Example18_PassThru | Selects LTE Cat M1, then passes characters between the console and the module, so you can type AT commands | |
 
 Examples 12, 14, 15 and 16 also need the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) library (http://librarymanager/All#SparkFun_u-blox_GNSS_v4). Put your AssistNow token or NTRIP caster details in each example's `secrets.h`. The Iridium 9604 and GNSS v4 libraries both have an `nmeaMessage` class: the Iridium 9604 one is inside namespace `SparkFun_Iridium_9604`.
+
+## Packet Data Protocol
+
+Examples 7 to 17 use the cellular data connection: the Packet Data Protocol (PDP) context. The 9604 does not support the SARA-R5's u-blox data profiles (AT+UPSD / AT+UPSDA / AT+UPSND). Its internal TCP/IP stack - sockets, ping, DNS, HTTP and MQTT - uses the PDP context set by AT+UDCONF=19, which is normally cid 1: the default EPS bearer, which the network activates when the module attaches to LTE. Each example checks that context before it starts:
+
+* `getDefaultPDPcontext()` (AT+UDCONF=19) reads which context the TCP/IP stack uses
+* `getPDPcontextState()` (AT+CGACT?) checks it is active. If not, `activatePDPcontext()` (AT+CGACT=1) activates it
+* `getPDPaddress()` (AT+CGPADDR) reads the module's IP address
+
+Register on a network first (Example3 and Example4). The cellular examples select the LTE Cat M1 RAT if required.
+
+Most mobile operators give the module a private IP address (e.g. 10.x.x.x), behind their network address translation (NAT). Outgoing connections work, but incoming connections from the internet can not reach the module.
+
+| Example | What it tests | What you need |
+| --- | --- | --- |
+| Example7_CheckPDPContext | Lists the PDP contexts (AT+CGDCONT?). Checks the TCP/IP stack's context: AT+UDCONF=19, AT+CGACT?, AT+CGACT=1 if needed, AT+CGPADDR | A network registration |
+| Example8_Ping | DNS and ping: AT+UPING, and the +UUPING results via `setPingCallback` | A server name or IP address to ping |
+| Example9_ThingSpeak | HTTP: AT+UHTTP (server, no TLS), an HTTP POST (AT+UHTTPC), the +UUHTTPCR result via `setHTTPCommandCallback`, AT+UHTTPER, and reading the server's response from the module's file system (AT+ULSTFILE / AT+URDFILE) | A ThingSpeak channel and its Write API Key |
+| Example10_SocketPingPong | TCP sockets: AT+USOCR, AT+USOCO, AT+USOWR, AT+USORD, the +UUSORD data URC via `setSocketReadCallback`, AT+USOCTL (socket parameters) and AT+USOCL. "Ping" connects; "Pong" listens (AT+USOLI) | A second module - or the TCP echo server in `Utils` (see below) |
+| Example10_SocketPingPong_BinaryTCP | As Example10, with binary data (including 0x00 bytes) and `setSocketReadCallbackPlus` | As Example10 |
+| Example10_SocketPingPong_MultipleTCP | Five TCP sockets at once, on consecutive ports. The "Ping" leaves its sockets open: the remote end closes them when it times out, which tests the +UUSOCL socket close URC (`setSocketCloseCallback`) | As Example10. The echo server listens on 5 ports |
+| Example10_SocketPingPong_MultipleUDP | Five UDP sockets, with binary data: AT+USOST (send to), and AT+USORF (receive from - with the sender's IP address and port) | The UDP echo server in `Utils` (see below) |
+| Example12_AssistNowOnline | An HTTP GET (AT+UHTTPC) into the module's file system, then reading the file. The data is pushed to an external u-blox GNSS | An AssistNow token and a u-blox GNSS board |
+| Example13_SetClockWithNTP | A UDP socket to an NTP server (AT+USOST / AT+USORF), then sets the module clock (AT+CCLK) | An NTP server (the default is pool.ntp.org) |
+| Example14_AssistNowOffline | As Example12, with the larger AssistNow Offline download | An AssistNow token and a u-blox GNSS board |
+| Example15_GNSS_NTRIP_Caster_With_Callbacks | A long-running TCP socket to an NTRIP caster, read via the socket read and close callbacks. The RTCM corrections are pushed to an external u-blox RTK GNSS | An NTRIP caster login and an RTK GNSS board |
+| Example16_GNSS_NTRIP_Caster__Polling | As Example15, polling the socket (AT+USORD) instead of using callbacks | As Example15 |
+| Example17_ThingSpeak_MQTT | MQTT: AT+UMQTT (client ID, credentials, server), connect, subscribe, publish, read, and the +UUMQTTC results via `setMQTTCommandCallback` | ThingSpeak MQTT device credentials and a channel ID |
+
+### Using the Python echo servers in Utils
+
+The `Utils` folder contains two Python 3 echo servers, which let you test the Example10s with one module. They send back whatever they receive: the 9604 sends "Ping", gets "Ping" back and replies "Pong", gets "Pong" back and replies "Ping", and so on.
+
+| Server | For | Default ports |
+| --- | --- | --- |
+| [Multi_TCP_Echo.py](../Utils/Multi_TCP_Echo.py) | Example10_SocketPingPong, _BinaryTCP and _MultipleTCP. Choose "Ping" | TCP 1200-1204 |
+| [Multi_UDP_Echo.py](../Utils/Multi_UDP_Echo.py) | Example10_SocketPingPong_MultipleUDP | UDP 1200-1204 |
+
+1. Install Python 3 on your computer. No extra packages are needed.
+2. Find your computer's local IP address (usually 192.168.x.x; on Windows, run `ipconfig`).
+3. Log in to your router. In its Port Forwarding (or Virtual Server) settings, forward the ports to your computer's local IP address: TCP 1200 for Example10_SocketPingPong and _BinaryTCP; TCP 1200-1204 for _MultipleTCP; UDP 1200-1204 for _MultipleUDP. (Or forward 1200-1204 for both TCP and UDP.) If you change `TCP_PORT`, `TCP_PORT_BASE`, `UDP_PORT_BASE` or `numConnections` in the sketch, change the ports to match.
+4. Start the server from the `Utils` folder:
+   * `python Multi_TCP_Echo.py --ports 1` for Example10_SocketPingPong and _BinaryTCP
+   * `python Multi_TCP_Echo.py` for _MultipleTCP
+   * `python Multi_UDP_Echo.py` for _MultipleUDP
+
+   Allow Python through your computer's firewall if it asks. (On Windows, check the network profile: if your connection is set to Public, allow Public networks too.) Run `python Multi_TCP_Echo.py --help` for all the options. Press Ctrl-C to stop the server.
+5. Find your public IP address: search for "what is my IP address".
+6. Run the example, choose "Ping" (the TCP examples), and enter your public IP address when asked.
+
+The server logs each connection and each message, as text or HEX. The TCP server closes a connection when the client closes it, when it receives "quit", or after 30 seconds without data (`--timeout`).
+
+If the router's WAN address is different from the public address the search gives (e.g. 100.64.x.x or 10.x.x.x), your broadband provider also uses NAT, and port forwarding will not work.
+
+**Security:** port forwarding exposes the server to the whole internet, not only to your Iridium 9604. Only forward the ports while you are testing, and delete the forwarding rule when you are done. Use `--allow` to accept only your mobile operator's addresses (the server logs the address each connection comes from). The servers only echo data back: they never execute, store or forward anything they receive.
 
 ## NMEA examples
 

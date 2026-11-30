@@ -781,9 +781,23 @@ IRIDIUM_9604_error_t DevIridium9604::init(unsigned long baud,
   {
     setSMSMessageFormat(IRIDIUM_9604_MESSAGE_FORMAT_TEXT);
     autoTimeZone(_autoTimeZoneForBegin);
+    // Close any sockets left open - e.g. by a previous run of the code, before the host was reset.
+    // The 9604 cannot list its open sockets (the AT+USOCR? read command is not supported), so try each one.
+    // Closing a socket which is not open returns "+CME ERROR: operation not allowed". That is expected here,
+    // so the debug messages for each close are suppressed, and a single summary is printed instead
+    bool printDebug = _printDebug;
+    _printDebug = false;
+    int socketsClosed = 0;
     for (int i = 0; i < IRIDIUM_9604_NUM_SOCKETS; i++)
     {
-      socketClose(i, IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
+      if (socketClose(i, IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT) == IRIDIUM_9604_ERROR_SUCCESS)
+        socketsClosed++;
+    }
+    _printDebug = printDebug;
+    if (_printDebug == true)
+    {
+      debugPrint("init: open sockets closed: ");
+      debugPrintln(socketsClosed);
     }
   }
 

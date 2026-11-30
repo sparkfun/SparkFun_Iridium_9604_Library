@@ -64,7 +64,7 @@ const char IRIDIUM_9604_DELETE_MESSAGE[] = "+CMGD";     ///< Delete message
 const char IRIDIUM_9604_FLOW_CONTROL[] = "&K";   ///< Flow control
 const char IRIDIUM_9604_COMMAND_BAUD[] = "+IPR"; ///< Baud rate
 // ### Packet switched data services
-const char IRIDIUM_9604_MESSAGE_PDP_DEF[] = "+CGDCONT";            ///< Packet switched Data Profile context definition
+const char IRIDIUM_9604_MESSAGE_PDP_DEF[] = "+CGDCONT";            ///< PDP (Packet Data Protocol) context definition
 const char IRIDIUM_9604_MESSAGE_PDP_CONTEXT_ACTIVATE[] = "+CGACT"; ///< Activates or deactivates the specified PDP context
 const char IRIDIUM_9604_MESSAGE_PDP_ADDRESS[] = "+CGPADDR";         ///< Show the PDP address(es) of the specified PDP context
 const char IRIDIUM_9604_MESSAGE_ENTER_PPP[] = "D"; ///< The ATD (dial) command - used to enter PPP mode.

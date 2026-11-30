@@ -185,12 +185,12 @@ void loop()
 
     if (Serial.available())
     {
-      Serial.println(F("To delete a single message:                        enter its location followed by LF / Newline"));
-      Serial.println(F("To delete all read messages:                       enter r followed by LF / Newline"));
-      Serial.println(F("To delete all read and sent messages:              enter s followed by LF / Newline"));
-      Serial.println(F("To delete all read, sent and unsent messages:      enter u followed by LF / Newline"));
-      Serial.println(F("To delete all messages, including unread messages: enter a followed by LF / Newline"));
-      Serial.println(F("To exit:                                           enter LF / Newline"));
+      Serial.println(F("To delete a single message:                        enter its location followed by CR / Carriage Return"));
+      Serial.println(F("To delete all read messages:                       enter r followed by CR / Carriage Return"));
+      Serial.println(F("To delete all read and sent messages:              enter s followed by CR / Carriage Return"));
+      Serial.println(F("To delete all read, sent and unsent messages:      enter u followed by CR / Carriage Return"));
+      Serial.println(F("To delete all messages, including unread messages: enter a followed by CR / Carriage Return"));
+      Serial.println(F("To exit:                                           enter CR / Carriage Return"));
 
       Serial.read(); // Read and discard the char that opened the menu
 
@@ -200,7 +200,7 @@ void loop()
       {
         while (!Serial.available()) ; // Wait for a character to arrive
         char c = Serial.read(); // Read it
-        if (c == '\n') // Is it a LF?
+        if (c == '\r') // Is it a CR?
         {
           if ((location >= 1) && (location <= total)) // Delete a single message at location
           {
@@ -288,6 +288,10 @@ void loop()
           location = 1004;
         }
       }
+
+      delay(10);
+      while (Serial.available()) // Discard any LF which followed the CR - so it does not open the menu again
+        Serial.read();
 
       delayCount = 5000;
     }
