@@ -382,7 +382,7 @@ static bool beginClient(int *theSocket, bool *connectionIsOpen)
         char userCredentials[sizeof(casterUser) + sizeof(casterUserPW) + 1]; // The ':' takes up a spot
         snprintf(userCredentials, sizeof(userCredentials), "%s:%s", casterUser, casterUserPW);
 
-        printf("beginClient: Sending credentials: %s\n", userCredentials);
+        printf("beginClient: Sending credentials (not printed)\n");
 
         unsigned char encodedCredentials[(sizeof(userCredentials) * 4 / 3) + 8];
         size_t olen = 0;
@@ -397,7 +397,8 @@ static bool beginClient(int *theSocket, bool *connectionIsOpen)
     strncat(serverRequest, "\r\n", SERVER_BUFFER_SIZE - strlen(serverRequest) - 1);
 
     printf("beginClient: serverRequest size: %u of %d bytes available\n", (unsigned)strlen(serverRequest), SERVER_BUFFER_SIZE);
-    printf("beginClient: Sending server request: \n%s\n", serverRequest);
+    // The server request is not printed: it contains the credentials, base64 encoded - which is not encryption
+    printf("beginClient: Sending server request for mount point %s\n", mountPoint);
 
     // Send the server request
     myModule.socketWrite(*theSocket, (const char *)serverRequest);

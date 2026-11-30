@@ -79,8 +79,7 @@ bool beginClient(int *theSocket, bool *connectionIsOpen)
       memset(userCredentials, 0, userCredentialsSize);
       snprintf(userCredentials, userCredentialsSize, "%s:%s", casterUser, casterUserPW);
 
-      Serial.print(F("beginClient: Sending credentials: "));
-      Serial.println(userCredentials);
+      Serial.println(F("beginClient: Sending credentials (not printed)"));
 
 #if defined(ARDUINO_ARCH_ESP32)
       //Encode with ESP32 built-in library
@@ -119,9 +118,9 @@ bool beginClient(int *theSocket, bool *connectionIsOpen)
     Serial.print(SERVER_BUFFER_SIZE);
     Serial.println(F(" bytes available"));
 
-    // Send the server request
-    Serial.println(F("beginClient: Sending server request: "));
-    Serial.println(serverRequest);
+    // Send the server request. (It is not printed: it contains the credentials, base64 encoded - which is not encryption)
+    Serial.print(F("beginClient: Sending server request for mount point "));
+    Serial.println(mountPoint);
 
     myModule.socketWrite(*theSocket, (const char *)serverRequest);
 

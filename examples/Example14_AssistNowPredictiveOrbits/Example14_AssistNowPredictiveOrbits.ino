@@ -98,7 +98,7 @@ SFE_IRIDIUM_9604 myModule;
 
 //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
 
-// printf to Serial
+// printf to Serial. (Use \r\n for a new line: terminals such as Tera Term need the \r)
 void myPrintf(const char *format, ...)
 {
   char buf[256];
@@ -259,17 +259,17 @@ static bool waitForHTTPResult(unsigned long timeout)
       myPrintf(".");
     }
   }
-  myPrintf("\n");
+  myPrintf("\r\n");
   if (!httpResultSeen)
   {
-    myPrintf("No HTTP result!\n");
+    myPrintf("No HTTP result!\r\n");
     return false;
   }
   if (httpResult != 1)
   {
     int errorClass = 0, errorCode = 0;
     myModule.getHTTPprotocolError(httpProfile, &errorClass, &errorCode);
-    myPrintf("The HTTP request failed! Error class: %d  code: %d\n", errorClass, errorCode);
+    myPrintf("The HTTP request failed! Error class: %d  code: %d\r\n", errorClass, errorCode);
     return false;
   }
   return true;
@@ -282,18 +282,18 @@ static uint8_t *readHTTPresponse(const char *filename, int *status, uint8_t **bo
   int fileSize = 0;
   if ((myModule.getFileSize(filename, &fileSize) != IRIDIUM_9604_SUCCESS) || (fileSize <= 0))
   {
-    myPrintf("Could not read the size of %s\n", filename);
+    myPrintf("Could not read the size of %s\r\n", filename);
     return nullptr;
   }
   uint8_t *contents = (uint8_t *)calloc(fileSize + 1, 1); // + 1 for a NULL - so the body can be treated as text
   if (contents == nullptr)
   {
-    myPrintf("Could not allocate %d bytes\n", fileSize);
+    myPrintf("Could not allocate %d bytes\r\n", fileSize);
     return nullptr;
   }
   if (myModule.getFileContents(filename, (char *)contents) != IRIDIUM_9604_SUCCESS)
   {
-    myPrintf("Could not read %s\n", filename);
+    myPrintf("Could not read %s\r\n", filename);
     free(contents);
     return nullptr;
   }
@@ -397,17 +397,17 @@ static bool getChipcode(char *chipcode, size_t chipcodeSize, char *serviceUrl, s
   free(json); // The request contains the token. Don't keep it in RAM
   if (err != IRIDIUM_9604_SUCCESS)
   {
-    myPrintf("Could not write %s\n", ztpRequestFile);
+    myPrintf("Could not write %s\r\n", ztpRequestFile);
     return false;
   }
 
   if (!configureHTTPS(ztpServer))
   {
-    myPrintf("Could not configure HTTPS!\n");
+    myPrintf("Could not configure HTTPS!\r\n");
     return false;
   }
 
-  myPrintf("Sending the ZTP request to https://%s%s\n", ztpServer, ztpPath);
+  myPrintf("Sending the ZTP request to https://%s%s\r\n", ztpServer, ztpPath);
   httpResultSeen = false;
   err = myModule.sendHTTPPOSTfile(httpProfile, ztpPath, ztpResponseFile, ztpRequestFile, IRIDIUM_9604_HTTP_CONTENT_APPLICATION_JSON);
   bool success = (err == IRIDIUM_9604_SUCCESS) && waitForHTTPResult(60000);
@@ -425,7 +425,7 @@ static bool getChipcode(char *chipcode, size_t chipcodeSize, char *serviceUrl, s
 
   if ((status != 0) && (status != 200)) // status is 0 if the file has no HTTP status line
   {
-    myPrintf("The ZTP request failed! HTTP status: %d\n%s\n", status, (const char *)body);
+    myPrintf("The ZTP request failed! HTTP status: %d\r\n%s\r\n", status, (const char *)body);
     free(contents);
     return false;
   }
@@ -435,7 +435,7 @@ static bool getChipcode(char *chipcode, size_t chipcodeSize, char *serviceUrl, s
         jsonGetString((const char *)body, "serviceUrl", serviceUrl, serviceUrlSize);
   if (found)
   {
-    myPrintf("Received the chipcode\n"); // For security, the chipcode is not printed
+    myPrintf("Received the chipcode\r\n"); // For security, the chipcode is not printed
     const char *allowed = strstr((const char *)body, "\"allowedData\"");
     if (allowed != nullptr)
     {
@@ -443,11 +443,11 @@ static bool getChipcode(char *chipcode, size_t chipcodeSize, char *serviceUrl, s
       for (const char *p = allowed + 13; (*p != '\0') && (*p != '}'); p++)
         if ((*p != ':') && (*p != ' '))
           Serial.write(*p);
-      myPrintf("\n");
+      myPrintf("\r\n");
     }
   }
   else
-    myPrintf("The ZTP response does not contain the chipcode and the service URL!\n");
+    myPrintf("The ZTP response does not contain the chipcode and the service URL!\r\n");
   free(contents);
   return found;
 }
@@ -479,11 +479,11 @@ static bool getPredictiveOrbits(const char *chipcode, const char *serviceUrl)
 
   if (!configureHTTPS(serverName))
   {
-    myPrintf("Could not configure HTTPS!\n");
+    myPrintf("Could not configure HTTPS!\r\n");
     return false;
   }
 
-  myPrintf("Requesting the AssistNow Predictive Orbits data from https://%s%s\n", serverName, path); // The chipcode is not printed
+  myPrintf("Requesting the AssistNow Predictive Orbits data from https://%s%s\r\n", serverName, path); // The chipcode is not printed
   httpResultSeen = false;
   IRIDIUM_9604_error_t err = myModule.sendHTTPGET(httpProfile, request, assistNowFile);
   return (err == IRIDIUM_9604_SUCCESS) && waitForHTTPResult(60000);
@@ -529,7 +529,7 @@ static void sendTime(const struct tm *utc)
   payload[10] = utc->tm_sec;
   payload[16] = 2;                            // tAccS: the clock is set from NTP, to the nearest second. Allow 2 seconds
   if (myModule.sendUBXmessage(UBX_CLASS_MGA, UBX_MGA_INI, payload, sizeof(payload)) != IRIDIUM_9604_SUCCESS)
-    myPrintf("Warning: could not send UBX-MGA-INI-TIME_UTC\n");
+    myPrintf("Warning: could not send UBX-MGA-INI-TIME_UTC\r\n");
 }
 
 // Send the AssistNow data (UBX-MGA messages) to the GNSS, one message at a time.
@@ -570,12 +570,12 @@ static void pushAssistNowData(const uint8_t *data, size_t dataLen, uint8_t y, ui
     numMessages++;
     if ((numMessages % 25) == 0)
     {
-      myPrintf("  %u messages sent\n", (unsigned)numMessages);
+      myPrintf("  %u messages sent\r\n", (unsigned)numMessages);
     }
     offset += msgLen;
   }
   unsigned long ms = millis() - start;
-  myPrintf("Sent %u MGA messages in %lu.%lu seconds (%u failed). Skipped %u UBX-MGA-ANO messages for other days\n", (unsigned)numMessages,
+  myPrintf("Sent %u MGA messages in %lu.%lu seconds (%u failed). Skipped %u UBX-MGA-ANO messages for other days\r\n", (unsigned)numMessages,
       ms / 1000, (ms % 1000) / 100, (unsigned)numFailed, (unsigned)numSkipped);
 }
 
@@ -587,7 +587,7 @@ static void printOrbitDatabase(void)
   size_t len = pollUBX(UBX_CLASS_NAV, UBX_NAV_ORB, navOrb, sizeof(navOrb));
   if (len < 16)
   {
-    myPrintf("Could not poll UBX-NAV-ORB\n");
+    myPrintf("Could not poll UBX-NAV-ORB\r\n");
     return;
   }
   const uint8_t *payload = &navOrb[6];
@@ -618,19 +618,19 @@ static void printOrbitDatabase(void)
     if ((orbType == 1) && (orbUsability > 0) && (orbUsability < 31))
       predicted[gnssId]++;
   }
-  myPrintf("Orbit database (UBX-NAV-ORB): satellites with usable data (from AssistNow)\n");
+  myPrintf("Orbit database (UBX-NAV-ORB): satellites with usable data (from AssistNow)\r\n");
   bool none = true;
   for (int g = 0; g < 8; g++)
   {
     if ((eph[g] > 0) || (alm[g] > 0) || (predicted[g] > 0))
     {
-      myPrintf("  %-8s ephemeris: %2u (%2u)  almanac: %2u (%2u)  predicted orbits: %2u\n", gnssNames[g], eph[g], ephAided[g],
+      myPrintf("  %-8s ephemeris: %2u (%2u)  almanac: %2u (%2u)  predicted orbits: %2u\r\n", gnssNames[g], eph[g], ephAided[g],
          alm[g], almAided[g], predicted[g]);
       none = false;
     }
   }
   if (none)
-    myPrintf("  (none)\n");
+    myPrintf("  (none)\r\n");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -727,7 +727,7 @@ void setup()
   // Disable the NMEA messages. (A previous example may have left them enabled.) NMEA URCs arriving during the
   // file reads would only slow things down. This example uses UBX-NAV-STATUS instead
   if (myModule.disableAllNMEA() != IRIDIUM_9604_SUCCESS)
-    myPrintf("Warning: disableAllNMEA failed!\n");
+    myPrintf("Warning: disableAllNMEA failed!\r\n");
 
   // ZTP and the AssistNow data request
   uint8_t *assistNowContents = nullptr; // The AssistNow file contents
@@ -745,7 +745,7 @@ void setup()
     {
       gotTime = getNTPTime(&y, &mo, &d, &h, &min, &s);
       if (!gotTime && (attempt < 3))
-        myPrintf("Retrying NTP...\n");
+        myPrintf("Retrying NTP...\r\n");
     }
     if (gotTime)
     {
@@ -759,14 +759,14 @@ void setup()
       struct tm utc;
       if ((!readClockUTC(&utc)) || (utc.tm_year < 125))
         freeze("NTP failed and the module clock has not been set! Freezing...");
-      myPrintf("NTP failed. Using the module clock\n");
+      myPrintf("NTP failed. Using the module clock\r\n");
     }
-    myPrintf("The module clock is: %s\n", myModule.clock().c_str());
+    myPrintf("The module clock is: %s\r\n", myModule.clock().c_str());
 
     int fileSize = 0;
     if ((!download) && ((myModule.getFileSize(assistNowFile, &fileSize) != IRIDIUM_9604_SUCCESS) || (fileSize <= 0)))
     {
-      myPrintf("%s not found. Downloading it\n", assistNowFile);
+      myPrintf("%s not found. Downloading it\r\n", assistNowFile);
       download = true;
     }
   }
@@ -777,7 +777,7 @@ void setup()
     monverLen = pollUBX(UBX_CLASS_MON, UBX_MON_VER, monver, sizeof(monver));
     if ((uniqidLen == 0) || (monverLen == 0))
       freeze("Could not poll UBX-SEC-UNIQID and UBX-MON-VER! Freezing...");
-    myPrintf("GNSS: %s\n", (const char *)&monver[6]); // The software version (NULL-terminated)
+    myPrintf("GNSS: %s\r\n", (const char *)&monver[6]); // The software version (NULL-terminated)
 
     // Get the chipcode. This example runs ZTP every time it downloads the data. The chipcode is unique to this GNSS
     // and does not change: it is beneficial to save it - securely, e.g. in encrypted NVS - and only repeat ZTP if the
@@ -800,14 +800,14 @@ void setup()
       freeze("Could not read the AssistNow data! Freezing...");
     if ((status != 0) && (status != 200)) // status is 0 if the file has no HTTP status line
     {
-      myPrintf("The AssistNow request failed! HTTP status: %d\n%s\n", status, (const char *)assistNowData);
+      myPrintf("The AssistNow request failed! HTTP status: %d\r\n%s\r\n", status, (const char *)assistNowData);
       freeze("Freezing...");
     }
-    myPrintf("Read %u bytes of AssistNow data\n", (unsigned)assistNowDataLen);
+    myPrintf("Read %u bytes of AssistNow data\r\n", (unsigned)assistNowDataLen);
   }
 
   // Restart the GNSS, so we can measure the Time To First Fix: power it off and on again
-  myPrintf("Restarting the GNSS\n");
+  myPrintf("Restarting the GNSS\r\n");
   myModule.gpsPower(false);
   delay(1000);
   if (myModule.gpsSetAiding(GNSS_AIDING_MODE_NONE, gnssSystems) != IRIDIUM_9604_SUCCESS)
@@ -822,9 +822,9 @@ void setup()
     // Note: the Iridium 9604 AT commands manual recommends not resetting the GNSS with UBX messages while it is in use,
     // as the GNSS configuration may then not match the module's. (This has worked well in testing)
     const uint8_t cfgRst[] = {0xFF, 0xFF, 0x02, 0x00};
-    myPrintf("Cold-starting the GNSS\n");
+    myPrintf("Cold-starting the GNSS\r\n");
     if (myModule.sendUBXmessage(UBX_CLASS_CFG, UBX_CFG_RST, cfgRst, sizeof(cfgRst)) != IRIDIUM_9604_SUCCESS)
-      myPrintf("Warning: the cold start (UBX-CFG-RST) failed!\n");
+      myPrintf("Warning: the cold start (UBX-CFG-RST) failed!\r\n");
   }
 
   // Wait until the GNSS responds
@@ -844,11 +844,11 @@ void setup()
     if (readClockUTC(&utc))
     {
       sendTime(&utc);
-      myPrintf("Sending the AssistNow data for %04d-%02d-%02d to the GNSS\n", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday);
+      myPrintf("Sending the AssistNow data for %04d-%02d-%02d to the GNSS\r\n", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday);
       pushAssistNowData(assistNowData, assistNowDataLen, utc.tm_year - 100, utc.tm_mon + 1, utc.tm_mday);
     }
     else
-      myPrintf("Could not read the clock! The AssistNow data was not sent\n");
+      myPrintf("Could not read the clock! The AssistNow data was not sent\r\n");
     free(assistNowContents);
   }
 
@@ -857,7 +857,7 @@ void setup()
 
   // Poll UBX-NAV-STATUS once per second. Its ttff field is the Time To First Fix (ms) since the GNSS started.
   // For privacy, the position is not printed
-  myPrintf("Waiting for the first fix...\n");
+  myPrintf("Waiting for the first fix...\r\n");
   const char *fixTypes[] = {"No fix", "Dead reckoning", "2D", "3D", "GNSS + dead reckoning", "Time only"};
   unsigned long start = millis();
   uint8_t navStatus[64];
@@ -871,23 +871,23 @@ void setup()
       uint8_t gpsFix = payload[4];
       uint32_t ttff = (uint32_t)payload[8] | ((uint32_t)payload[9] << 8) | ((uint32_t)payload[10] << 16) | ((uint32_t)payload[11] << 24);
       uint32_t msss = (uint32_t)payload[12] | ((uint32_t)payload[13] << 8) | ((uint32_t)payload[14] << 16) | ((uint32_t)payload[15] << 24);
-      myPrintf("Time since GNSS start: %lu.%lus  Fix: %s\n", (unsigned long)(msss / 1000), (unsigned long)((msss % 1000) / 100), gpsFix <= 5 ? fixTypes[gpsFix] : "?");
+      myPrintf("Time since GNSS start: %lu.%lus  Fix: %s\r\n", (unsigned long)(msss / 1000), (unsigned long)((msss % 1000) / 100), gpsFix <= 5 ? fixTypes[gpsFix] : "?");
       if (ttff > 0)
       {
-        myPrintf("\nTime To First Fix: %lu.%lu seconds (%s)\n", (unsigned long)(ttff / 1000), (unsigned long)((ttff % 1000) / 100), useAssistNow ? "with AssistNow Predictive Orbits" : "without AssistNow");
+        myPrintf("\r\nTime To First Fix: %lu.%lu seconds (%s)\r\n", (unsigned long)(ttff / 1000), (unsigned long)((ttff % 1000) / 100), useAssistNow ? "with AssistNow Predictive Orbits" : "without AssistNow");
         break;
       }
     }
     else
-      myPrintf("Could not poll UBX-NAV-STATUS\n");
+      myPrintf("Could not poll UBX-NAV-STATUS\r\n");
     unsigned long elapsed = millis() - loopStart; // Poll once per second. (The poll itself takes a while)
     if (elapsed < 1000)
       delay(1000 - elapsed);
   }
   if ((millis() - start) >= 120000)
-    myPrintf("No fix after 120 seconds. Check the antenna and the view of the sky\n");
+    myPrintf("No fix after 120 seconds. Check the antenna and the view of the sky\r\n");
 
-  myPrintf("\nDone\n");
+  myPrintf("\r\nDone\r\n");
 }
 
 //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
