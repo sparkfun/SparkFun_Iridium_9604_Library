@@ -109,7 +109,7 @@ void setup()
   //myModule.invertPowerPin(true); 
 
   // Initialize the Iridium 9604
-  if (myModule.begin(moduleSerial, 9600) )
+  if (myModule.begin(moduleSerial, 115200) )
   {
     Serial.println(F("Iridium 9604 connected!"));
   }
