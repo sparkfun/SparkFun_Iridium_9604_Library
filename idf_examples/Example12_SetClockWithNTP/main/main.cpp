@@ -343,7 +343,15 @@ extern "C" void app_main(void)
 
     // Get the time from an NTP server and use it to set the clock
     uint8_t y, mo, d, h, min, s;
-    if (!getNTPTime(&y, &mo, &d, &h, &min, &s))
+    // NTP uses UDP: a request or its reply can be lost. So try up to three times
+    bool success = false;
+    for (int attempt = 1; (attempt <= 3) && !success; attempt++)
+    {
+        success = getNTPTime(&y, &mo, &d, &h, &min, &s);
+        if (!success && (attempt < 3))
+            printf("Retrying NTP...\n");
+    }
+    if (!success)
         freeze("getNTPTime failed! Freezing...");
 
     // Set the module's clock. The time zone is 0 (UTC)

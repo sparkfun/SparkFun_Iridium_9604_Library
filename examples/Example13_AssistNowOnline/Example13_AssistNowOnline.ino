@@ -111,7 +111,7 @@ void freeze(const char *message)
 }
 
 const bool useAssistNow = true; // Set this to false to see how long the first fix takes without AssistNow
-const bool coldStart = false;   // Set this to true to cold-start the GNSS with UBX-CFG-RST. (See the note below)
+const bool coldStart = true;    // Cold-start the GNSS with UBX-CFG-RST, so the TTFF shows the effect of AssistNow. (See the note below)
 
 // The GNSS systems to use: the M10 default - GPS, SBAS, Galileo, BeiDou B1I and QZSS. Cast the sum.
 // The M10 can track up to four major GNSS at once, but (firmware SPG 5.10) GLONASS L1OF and BeiDou B1I can not be used
@@ -503,7 +503,7 @@ static void pushAssistNowData(const uint8_t *data, size_t dataLen)
 }
 
 // Poll UBX-NAV-ORB and print, for each GNSS, how many satellites have usable ephemeris and almanac data - and how many
-// of those came from AssistNow (external aiding)
+// of those came from AssistNow (external aiding) - and how many have usable AssistNow Offline / Predictive Orbits data
 static void printOrbitDatabase(void)
 {
   static uint8_t navOrb[1024];
@@ -516,7 +516,7 @@ static void printOrbitDatabase(void)
   const uint8_t *payload = &navOrb[6];
   uint8_t numSv = payload[5];
   const char *gnssNames[] = {"GPS", "SBAS", "Galileo", "BeiDou", "IMES", "QZSS", "GLONASS", "NavIC"};
-  unsigned eph[8] = {0}, ephAided[8] = {0}, alm[8] = {0}, almAided[8] = {0};
+  unsigned eph[8] = {0}, ephAided[8] = {0}, alm[8] = {0}, almAided[8] = {0}, predicted[8] = {0};
   for (uint8_t i = 0; (i < numSv) && ((size_t)(8 + (i * 6) + 6) <= (len - 8)); i++)
   {
     const uint8_t *sv = &payload[8 + (i * 6)];
@@ -537,11 +537,23 @@ static void printOrbitDatabase(void)
       if (almSource == 2)
         almAided[gnssId]++;
     }
+    uint8_t orbUsability = sv[5] & 0x1F, orbType = sv[5] >> 5; // Type: 1 = AssistNow Offline (Predictive Orbits), 2 = Autonomous
+    if ((orbType == 1) && (orbUsability > 0) && (orbUsability < 31))
+      predicted[gnssId]++;
   }
   myPrintf("Orbit database (UBX-NAV-ORB): satellites with usable data (from AssistNow)\n");
+  bool none = true;
   for (int g = 0; g < 8; g++)
-    if ((eph[g] > 0) || (alm[g] > 0))
-      myPrintf("  %-8s ephemeris: %2u (%2u)  almanac: %2u (%2u)\n", gnssNames[g], eph[g], ephAided[g], alm[g], almAided[g]);
+  {
+    if ((eph[g] > 0) || (alm[g] > 0) || (predicted[g] > 0))
+    {
+      myPrintf("  %-8s ephemeris: %2u (%2u)  almanac: %2u (%2u)  predicted orbits: %2u\n", gnssNames[g], eph[g], ephAided[g],
+         alm[g], almAided[g], predicted[g]);
+      none = false;
+    }
+  }
+  if (none)
+    myPrintf("  (none)\n");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -688,8 +700,10 @@ void setup()
   {
     // Cold-start the GNSS: send UBX-CFG-RST (class 0x06, ID 0x04) with AT+UGUBX
     // navBbrMask 0xFFFF: clear the ephemeris, almanac, position, time etc.; resetMode 0x02: controlled software reset (GNSS only)
+    // Without this, restarting the GNSS (AT+UGPS=0 then AT+UGPS=1) is a hot start: the GNSS keeps its orbit database,
+    // so the TTFF is ~1 second with or without AssistNow.
     // Note: the Iridium 9604 AT commands manual recommends not resetting the GNSS with UBX messages while it is in use,
-    // as the GNSS configuration may then not match the module's
+    // as the GNSS configuration may then not match the module's. (This has worked well in testing)
     const uint8_t cfgRst[] = {0xFF, 0xFF, 0x02, 0x00};
     myPrintf("Cold-starting the GNSS\n");
     if (myModule.sendUBXmessage(UBX_CLASS_CFG, UBX_CFG_RST, cfgRst, sizeof(cfgRst)) != IRIDIUM_9604_SUCCESS)
@@ -724,6 +738,7 @@ void setup()
   uint8_t navStatus[64];
   while ((millis() - start) < 120000)
   {
+    unsigned long loopStart = millis();
     myModule.bufferedPoll(); // Process any URCs
     if (pollUBX(UBX_CLASS_NAV, UBX_NAV_STATUS, navStatus, sizeof(navStatus)) > 0)
     {
@@ -740,7 +755,9 @@ void setup()
     }
     else
       myPrintf("Could not poll UBX-NAV-STATUS\n");
-    delay(1000);
+    unsigned long elapsed = millis() - loopStart; // Poll once per second. (The poll itself takes a while)
+    if (elapsed < 1000)
+      delay(1000 - elapsed);
   }
   if ((millis() - start) >= 120000)
     myPrintf("No fix after 120 seconds. Check the antenna and the view of the sky\n");

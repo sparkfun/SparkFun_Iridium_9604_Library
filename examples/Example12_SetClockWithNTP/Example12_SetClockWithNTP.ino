@@ -157,8 +157,15 @@ void setup()
   //=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
 
   //Get the time from an NTP server and use it to set the clock. See Iridium_9604_NTP.ino
+  // NTP uses UDP: a request or its reply can be lost. So try up to three times
   uint8_t y, mo, d, h, min, s;
-  bool success = getNTPTime(&y, &mo, &d, &h, &min, &s);
+  bool success = false;
+  for (int attempt = 1; (attempt <= 3) && !success; attempt++)
+  {
+    success = getNTPTime(&y, &mo, &d, &h, &min, &s);
+    if (!success && (attempt < 3))
+      Serial.println(F("Retrying NTP..."));
+  }
   if (!success)
   {
     Serial.println(F("getNTPTime failed! Freezing..."));

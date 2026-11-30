@@ -60,6 +60,12 @@ void setup()
 
   // Wait for user to press key to begin
   Serial.println(F("Iridium 9604 Example"));
+  Serial.println(F("Press any key to begin"));
+
+  while (!Serial.available()) // Wait for the user to press a key (send any serial character)
+    ;
+  while (Serial.available()) // Empty the serial RX buffer
+    Serial.read();
   
   //myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on Serial
 
