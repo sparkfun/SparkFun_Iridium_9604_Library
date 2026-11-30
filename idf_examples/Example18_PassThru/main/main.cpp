@@ -4,15 +4,14 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Configure packet switched data
- * By: Paul Clark
- * SparkFun Electronics
+ * AT command pass-through
+ * By: Claude, directed by Paul Clark @ SparkFun Electronics
  *
- * ESP-IDF version of the Arduino example Example7_ConfigurePacketSwitchedData.ino
+ * ESP-IDF version of the Arduino example Example18_PassThru.ino
  *
- * This example configures and activates a packet switched data (PSD) profile and prints the IP address.
- * Note: +UPSD / +UPSDA are not documented for the 9604.
- * This example uses LTE Cat M1. It selects the LTE Cat M1 RAT (setRAT) if required.
+ * This example passes characters between the console and the module, so you can type AT commands directly.
+ * A copy of Satellite_Example9_PassThru which selects the LTE Cat M1 RAT instead of the satellite RAT, so you can
+ * investigate the cellular (LTE-M) AT commands: e.g. AT+CEREG?, AT+CGDCONT?, AT+CGACT?, AT+CGPADDR=1, AT+UDCONF=19
  *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
@@ -202,13 +201,6 @@ static void initModuleUart(void)
 
 static SFE_IRIDIUM_9604 myModule(CONFIG_EXAMPLE_PWR_ON_GPIO);
 
-// processPSDAction is provided to the library via a callback setter -- setPSDActionCallback. (See below.)
-static void processPSDAction(int result, SfeIPAddress ip)
-{
-    printf("\nPSD Action:  result: %d%s  IP Address: \"%d.%d.%d.%d\"\n", result, result == 0 ? " (success)" : "",
-           ip[0], ip[1], ip[2], ip[3]);
-}
-
 extern "C" void app_main(void)
 {
     // Give the native USB serial port time to (re)connect, so the console does not miss the first messages
@@ -220,82 +212,48 @@ extern "C" void app_main(void)
     // myModule.enableDebugging(); // Uncomment this line to enable helpful debug messages on the console
 
     beginModule(myModule);
-    selectRAT(myModule, IRIDIUM_9604_RAT_LTE_CAT_M1);
-    printf("\n");
+    selectRAT(myModule, IRIDIUM_9604_RAT_LTE_CAT_M1); // (After a RAT change, allow time to register: AT+CEREG?)
 
-    std::string currentOperator = "";
-    // First check to see if we are connected to an operator:
-    if (myModule.getOperator(&currentOperator) == IRIDIUM_9604_SUCCESS)
-        printf("Connected to: %s\n", currentOperator.c_str());
-    else
-        freeze("The Iridium 9604 is not yet connected to an operator. Please use the previous examples to connect. Or wait and retry. Freezing...");
+    // begin() turns the module's command echo off (ATE0). Turn it back on, so you can see what you type: the monitor
+    // does not echo your typing itself. (Type ATE0 to turn the echo off again)
+    if (myModule.enableEcho(true) != IRIDIUM_9604_SUCCESS)
+        printf("Unable to enable the command echo (ATE1). You will not see what you type\n");
 
-    int minCID = IRIDIUM_9604_NUM_PDP_CONTEXT_IDENTIFIERS; // Keep a record of the highest and lowest CIDs
-    int maxCID = 0;
+    printf("PassThru started. Type your AT commands, each followed by Enter...\n");
 
-    printf("The available Context IDs are:\n");
-    printf("Context ID:\tAPN Name:\tIP Address:\n");
-    for (int cid = 0; cid < IRIDIUM_9604_NUM_PDP_CONTEXT_IDENTIFIERS; cid++)
-    {
-        std::string apn = "";
-        SfeIPAddress ip(0, 0, 0, 0);
-        myModule.getAPN(cid, &apn, &ip);
-        if (apn.length() > 0)
-            printf("%d\t%s\t%s\n", cid, apn.c_str(), ip.toString().c_str());
-        if (cid < minCID)
-            minCID = cid; // Record the lowest CID
-        if (cid > maxCID)
-            maxCID = cid; // Record the highest CID
-    }
-    printf("\n");
-
-    printf("Which Context ID do you want to use for your Packet Switched Data connection?\n");
-    int selection = -1;
-    while (selection < 0)
-    {
-        printf("Please enter the number (followed by Enter): \n");
-        long value = consoleReadInt();
-        if ((value >= minCID) && (value <= maxCID))
-        {
-            selection = (int)value;
-            printf("Using CID: %d\n", selection);
-        }
-        else
-            printf("Invalid CID. Please try again:\n");
-    }
-
-    // Deactivate the profile
-    if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_DEACTIVATE) != IRIDIUM_9604_SUCCESS)
-        printf("Warning: performPDPaction (deactivate profile) failed. Probably because no profile was active.\n");
-
-    // Map PSD profile 0 to the selected CID
-    if (myModule.setPDPconfiguration(0, IRIDIUM_9604_PSD_CONFIG_PARAM_MAP_TO_CID, selection) != IRIDIUM_9604_SUCCESS)
-        freeze("setPDPconfiguration (map to CID) failed! Freezing...");
-
-    // Set the protocol type - this needs to match the defined IP type for the CID (as opposed to what was granted by the network)
-    if (myModule.setPDPconfiguration(0, IRIDIUM_9604_PSD_CONFIG_PARAM_PROTOCOL, IRIDIUM_9604_PSD_PROTOCOL_IPV4V6_V4_PREF) != IRIDIUM_9604_SUCCESS)
-        freeze("setPDPconfiguration (set protocol type) failed! Freezing...");
-
-    // Set a callback to process the results of the PSD Action
-    myModule.setPSDActionCallback(&processPSDAction);
-
-    // Activate the profile
-    if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_ACTIVATE) != IRIDIUM_9604_SUCCESS)
-        freeze("performPDPaction (activate profile) failed! Freezing...");
-
-    for (int i = 0; i < 100; i++) // Wait for up to a second for the PSD Action URC to arrive
-    {
-        myModule.poll(); // Keep processing data from the Iridium 9604 so we can process the PSD Action
-        delay(10);
-    }
-
-    // Save the profile to NVM - so we can load it again in the later examples
-    if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_STORE) != IRIDIUM_9604_SUCCESS)
-        freeze("performPDPaction (save to NVM) failed! Freezing...");
-
+    // Pass characters between the console and the module UART directly - bypassing the library.
+    // The module only executes a command when it receives a CR. sdkconfig.defaults sets
+    // CONFIG_LIBC_STDIN_LINE_ENDING_LF, so the console passes the CR from the terminal through unchanged. (The ESP-IDF
+    // default - CONFIG_LIBC_STDIN_LINE_ENDING_CR - converts it into an LF.) To work with either setting, and with
+    // terminals which send CR, LF or CR LF: send an LF as a CR, unless it follows a CR - one Enter sends one CR
+    char lastSent = 0;
     while (true)
     {
-        myModule.poll(); // Keep processing data from the Iridium 9604 so we can process URCs from the PSD Action
-        delay(10);
+        int c;
+        while ((c = consoleRead()) >= 0)
+        {
+            char ch = (char)c;
+            if (ch == '\n')
+            {
+                if (lastSent == '\r')
+                {
+                    lastSent = 0; // The LF of CR LF: skip it
+                    continue;
+                }
+                ch = '\r';
+            }
+            uart_write_bytes(moduleUart, &ch, 1);
+            lastSent = ch;
+        }
+
+        uint8_t buf[64];
+        int len = uart_read_bytes(moduleUart, buf, sizeof(buf), 0);
+        if (len > 0)
+        {
+            fwrite(buf, 1, len, stdout);
+            fflush(stdout);
+        }
+
+        delay(1);
     }
 }

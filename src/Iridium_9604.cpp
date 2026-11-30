@@ -502,11 +502,6 @@ void DevIridium9604::setSIMstateReportCallback(void (*simStateReportCallback)(IR
   setURCCallback(IRIDIUM_9604_SIM_STATE_URC, (urcCallback_t)simStateReportCallback);
 }
 
-void DevIridium9604::setPSDActionCallback(void (*psdActionRequestCallback)(int result, sfe_ip_address_t ip))
-{
-  setURCCallback(IRIDIUM_9604_MESSAGE_PDP_ACTION_URC, (urcCallback_t)psdActionRequestCallback);
-}
-
 void DevIridium9604::setPingCallback(void (*pingRequestCallback)(int retry, int p_size, sfe_string_t remote_hostname, sfe_ip_address_t ip, int ttl, long rtt))
 {
   setURCCallback(IRIDIUM_9604_PING_COMMAND_URC, (urcCallback_t)pingRequestCallback);

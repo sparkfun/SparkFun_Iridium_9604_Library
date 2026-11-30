@@ -19,4 +19,6 @@ idf.py menuconfig      # "Example Configuration": UART port, baud rate and GPIO 
 idf.py -p PORT flash monitor
 ```
 
+The module only executes an AT command when it receives a CR (Enter). `sdkconfig.defaults` sets `CONFIG_LIBC_STDIN_LINE_ENDING_LF`, so the console passes the CR through unchanged (the ESP-IDF default converts it into an LF). If you already have an `sdkconfig`, delete it (or set "Line ending for console input" to LF in menuconfig) so the new default is used. The example also converts a lone LF into a CR, so it works with `idf.py monitor`, Tera Term and other terminals whether they send CR, LF or CR LF. The module echoes what you type (ATE1).
+
 `main/idf_component.yml` points at the library in this repository (`override_path: "../../../"`).

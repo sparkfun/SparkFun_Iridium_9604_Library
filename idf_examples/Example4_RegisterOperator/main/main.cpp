@@ -339,7 +339,7 @@ extern "C" void app_main(void)
             freeze("Error setting MNO. Try cycling the power. Freezing...");
 
         // Wait for user to press button before initiating network scan.
-        waitForKey("Press any key scan for networks..");
+        waitForKey("Press any key to scan for networks..");
 
         printf("Scanning for networks...this may take up to 3 minutes\n\n");
         // myModule.getOperators takes in a operator_stats struct pointer and max number of

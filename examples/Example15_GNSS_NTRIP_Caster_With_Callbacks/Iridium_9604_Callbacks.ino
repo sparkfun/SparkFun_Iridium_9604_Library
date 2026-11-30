@@ -43,23 +43,4 @@ void processSocketClose(int socket)
 
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
 
-// processPSDAction is provided to the Iridium 9604 library via a 
-// callback setter -- setPSDActionCallback. (See setup())
-void processPSDAction(int result, IPAddress ip)
-{
-  Serial.print(F("processPSDAction: result: "));
-  Serial.print(String(result));
-  if (result == 0)
-    Serial.print(F(" (success)"));
-  Serial.print(F("  IP Address: \""));
-  Serial.print(String(ip[0]));
-  Serial.print(F("."));
-  Serial.print(String(ip[1]));
-  Serial.print(F("."));
-  Serial.print(String(ip[2]));
-  Serial.print(F("."));
-  Serial.print(String(ip[3]));
-  Serial.println(F("\""));
-}
-
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-

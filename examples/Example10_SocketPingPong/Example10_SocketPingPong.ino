@@ -196,26 +196,6 @@ void processSocketClose(int socket)
 
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
 
-// processPSDAction is provided to the Iridium 9604 library via a 
-// callback setter -- setPSDActionCallback. (See setup())
-void processPSDAction(int result, IPAddress ip)
-{
-  Serial.println();
-  Serial.print(F("PSD Action:  result: "));
-  Serial.print(String(result));
-  if (result == 0)
-    Serial.print(F(" (success)"));
-  Serial.print(F("  IP Address: \""));
-  Serial.print(String(ip[0]));
-  Serial.print(F("."));
-  Serial.print(String(ip[1]));
-  Serial.print(F("."));
-  Serial.print(String(ip[2]));
-  Serial.print(F("."));
-  Serial.print(String(ip[3]));
-  Serial.println(F("\""));
-}
-
 // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
 
 void setup()
@@ -282,40 +262,28 @@ void setup()
       ; // Do nothing more
   }
 
-  // Deactivate the profile - in case one is already active
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_DEACTIVATE) != IRIDIUM_9604_SUCCESS)
+  // The Iridium 9604 does not support the SARA-R5's AT+UPSD / AT+UPSDA data profiles. Its internal TCP/IP stack uses
+  // the PDP (Packet Data Protocol) context set by AT+UDCONF=19 (cid 1 - the default EPS bearer), which the network
+  // activates during the LTE attach. Check that PDP context is active - and activate it if it is not
+  int pdpCid = 1;
+  if (myModule.getDefaultPDPcontext(&pdpCid) != IRIDIUM_9604_SUCCESS)
+    Serial.println(F("Warning: getDefaultPDPcontext failed. Assuming PDP context 1"));
+  bool pdpActive = false;
+  if ((myModule.getPDPcontextState(pdpCid, &pdpActive) != IRIDIUM_9604_SUCCESS) || !pdpActive)
   {
-    Serial.println(F("Warning: performPDPaction (deactivate profile) failed. Probably because no profile was active."));
+    Serial.print(F("Activating PDP context "));
+    Serial.println(pdpCid);
+    if (myModule.activatePDPcontext(true, pdpCid) != IRIDIUM_9604_SUCCESS)
+    {
+      Serial.println(F("activatePDPcontext failed! Freezing..."));
+      while (1)
+        ; // Do nothing more
+    }
   }
 
-  // Load the profile from NVM - these were saved by a previous example
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_LOAD) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.println(F("performPDPaction (load from NVM) failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
-  }
-
-  // Set a callback to process the results of the PSD Action - OPTIONAL
-  //myModule.setPSDActionCallback(&processPSDAction);
-
-  // Activate the profile
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_ACTIVATE) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.println(F("performPDPaction (activate profile) failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
-  }
-
-  //for (int i = 0; i < 100; i++) // Wait for up to a second for the PSD Action URC to arrive - OPTIONAL
-  //{
-  //  myModule.bufferedPoll(); // Keep processing data from the Iridium 9604 so we can process the PSD Action
-  //  delay(10);
-  //}
-
-  //Print the dynamic IP Address (for profile 0)
+  //Print the dynamic IP Address (of the PDP context)
   IPAddress myAddress;
-  myModule.getNetworkAssignedIPAddress(0, &myAddress);
+  myModule.getPDPaddress(pdpCid, &myAddress);
   Serial.print(F("\r\nMy IP Address is: "));
   Serial.print(myAddress[0]);
   Serial.print(F("."));

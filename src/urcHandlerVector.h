@@ -36,9 +36,8 @@
 // Positioning
 #include "urcHandlers/urcUULOC.h"
 #include "urcHandlers/urcUUGNMEA.h"
-// SIM and packet switched data
+// SIM
 #include "urcHandlers/urcUUSIMSTAT.h"
-#include "urcHandlers/urcUUPSDA.h"
 // Internet services
 #include "urcHandlers/urcUUHTTPCR.h"
 #include "urcHandlers/urcUUMQTTC.h"

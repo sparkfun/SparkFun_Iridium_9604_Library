@@ -16,7 +16,7 @@ The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only o
 | Example4_RegisterOperator | Scans for network operators and registers with the one you choose | MNO profile |
 | Example5_ReceiveSMS | Prints new SMS messages. Deletes messages on request | |
 | Example6_SendSMS | Sends an SMS. Enter the number and message on the console | |
-| Example7_ConfigurePacketSwitchedData | Configures, activates and saves PSD profile 0 (needed by the following examples) | |
+| Example7_CheckPDPContext | Lists the PDP contexts. Checks the context used by the internal TCP/IP stack (AT+UDCONF=19, normally cid 1) is active, and prints its IP address. (The 9604 does not support the SARA-R5 data profiles: the following examples do the same check) | |
 | Example8_Ping | Pings the server you enter on the console, using the ping URC callback | |
 | Example9_ThingSpeak | HTTP POST to ThingSpeak, using the HTTP URC callback | ThingSpeak API key |
 | Example10_SocketPingPong | TCP ping-pong between two modules, using the socket URC callbacks | Port |
@@ -30,6 +30,7 @@ The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only o
 | Example15_GNSS_NTRIP_Caster_With_Callbacks | NTRIP client: pushes RTCM corrections from a caster to an external u-blox RTK GNSS (I2C). Uses socket and GNSS callbacks | Caster, mount point, credentials, I2C pins |
 | Example16_GNSS_NTRIP_Caster__Polling | As Example15, using polling | Caster, mount point, credentials, I2C pins |
 | Example17_ThingSpeak_MQTT | Publishes to, and subscribes to, a ThingSpeak channel using MQTT | MQTT credentials, channel ID |
+| Example18_PassThru | Selects LTE Cat M1, then passes characters between the console and the module, so you can type AT commands | |
 
 Examples 12, 14, 15 and 16 also need the [SparkFun u-blox GNSS v4](https://github.com/sparkfun/SparkFun_u-blox_GNSS_v4) library (http://librarymanager/All#SparkFun_u-blox_GNSS_v4). Put your AssistNow token or NTRIP caster details in each example's `secrets.h`. The Iridium 9604 and GNSS v4 libraries both have an `nmeaMessage` class: the Iridium 9604 one is inside namespace `SparkFun_Iridium_9604`.
 

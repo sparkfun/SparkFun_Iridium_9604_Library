@@ -10,7 +10,7 @@
  *
  * @file Iridium_9604_Network.cpp
  *
- * Network service (LTE-M): signal quality, registration, operators, APN, SIM, PPP, packet switched data
+ * Network service (LTE-M): signal quality, registration, operators, APN, SIM, PPP, PDP contexts
  *
  * Based on the SparkFun u-blox SARA-R5 Arduino Library v1.1.12 - by Paul Clark, October 19th 2020.
  * Based extensively on the Arduino Library for the SparkFun LTE CAT M1/NB-IoT Shield - SARA-R4,
@@ -763,94 +763,6 @@ IRIDIUM_9604_error_t DevIridium9604::deregisterOperator(void)
   return err;
 }
 
-IRIDIUM_9604_error_t DevIridium9604::setPDPconfiguration(int profile, IRIDIUM_9604_pdp_configuration_parameter_t parameter, int value)
-{
-  IRIDIUM_9604_error_t err;
-  char *command;
-
-  if (profile >= IRIDIUM_9604_NUM_PSD_PROFILES)
-    return IRIDIUM_9604_ERROR_ERROR;
-
-  command = iridium_calloc_char(strlen(IRIDIUM_9604_MESSAGE_PDP_CONFIG) + 24);
-  if (command == nullptr)
-    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
-  sprintf(command, "%s=%d,%d,%d", IRIDIUM_9604_MESSAGE_PDP_CONFIG, profile, parameter,
-          value);
-
-  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr,
-                                IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
-
-  free(command);
-  return err;
-}
-
-IRIDIUM_9604_error_t DevIridium9604::setPDPconfiguration(int profile, IRIDIUM_9604_pdp_configuration_parameter_t parameter, IRIDIUM_9604_pdp_protocol_type_t value)
-{
-  return (setPDPconfiguration(profile, parameter, (int)value));
-}
-
-IRIDIUM_9604_error_t DevIridium9604::setPDPconfiguration(int profile, IRIDIUM_9604_pdp_configuration_parameter_t parameter, sfe_string_t value)
-{
-  IRIDIUM_9604_error_t err;
-  char *command;
-
-  if (profile >= IRIDIUM_9604_NUM_PSD_PROFILES)
-    return IRIDIUM_9604_ERROR_ERROR;
-
-  command = iridium_calloc_char(strlen(IRIDIUM_9604_MESSAGE_PDP_CONFIG) + 64);
-  if (command == nullptr)
-    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
-  sprintf(command, "%s=%d,%d,\"%s\"", IRIDIUM_9604_MESSAGE_PDP_CONFIG, profile, parameter,
-          value.c_str());
-
-  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr,
-                                IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
-
-  free(command);
-  return err;
-}
-
-IRIDIUM_9604_error_t DevIridium9604::setPDPconfiguration(int profile, IRIDIUM_9604_pdp_configuration_parameter_t parameter, sfe_ip_address_t value)
-{
-  IRIDIUM_9604_error_t err;
-  char *command;
-
-  if (profile >= IRIDIUM_9604_NUM_PSD_PROFILES)
-    return IRIDIUM_9604_ERROR_ERROR;
-
-  command = iridium_calloc_char(strlen(IRIDIUM_9604_MESSAGE_PDP_CONFIG) + 64);
-  if (command == nullptr)
-    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
-  sprintf(command, "%s=%d,%d,\"%d.%d.%d.%d\"", IRIDIUM_9604_MESSAGE_PDP_CONFIG, profile, parameter,
-          value[0], value[1], value[2], value[3]);
-
-  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr,
-                                IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
-
-  free(command);
-  return err;
-}
-
-IRIDIUM_9604_error_t DevIridium9604::performPDPaction(int profile, IRIDIUM_9604_pdp_actions_t action)
-{
-  IRIDIUM_9604_error_t err;
-  char *command;
-
-  if (profile >= IRIDIUM_9604_NUM_PSD_PROFILES)
-    return IRIDIUM_9604_ERROR_ERROR;
-
-  command = iridium_calloc_char(strlen(IRIDIUM_9604_MESSAGE_PDP_ACTION) + 32);
-  if (command == nullptr)
-    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
-  sprintf(command, "%s=%d,%d", IRIDIUM_9604_MESSAGE_PDP_ACTION, profile, action);
-
-  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, nullptr,
-                                IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
-
-  free(command);
-  return err;
-}
-
 IRIDIUM_9604_error_t DevIridium9604::activatePDPcontext(bool status, int cid)
 {
   IRIDIUM_9604_error_t err;
@@ -874,20 +786,20 @@ IRIDIUM_9604_error_t DevIridium9604::activatePDPcontext(bool status, int cid)
   return err;
 }
 
-IRIDIUM_9604_error_t DevIridium9604::getNetworkAssignedIPAddress(int profile, sfe_ip_address_t *address)
+IRIDIUM_9604_error_t DevIridium9604::getDefaultPDPcontext(int *cid, int *preferredProtocol)
 {
+  // AT+UDCONF=19 -> +UDCONF: 19,<cid>,<preferred_protocol_type>
+  IRIDIUM_9604_error_t err;
   char *command;
   char *response;
-  IRIDIUM_9604_error_t err;
-  int scanNum = 0;
-  int profileStore = 0;
-  int paramTag = 0; // 0: IP address: dynamic IP address assigned during PDP context activation
-  int paramVals[4];
 
-  command = iridium_calloc_char(strlen(IRIDIUM_9604_NETWORK_ASSIGNED_DATA) + 16);
+  if (cid == nullptr)
+    return IRIDIUM_9604_ERROR_INVALID;
+
+  command = iridium_calloc_char(strlen(IRIDIUM_9604_UD_CONFIGURATION) + 8);
   if (command == nullptr)
     return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
-  sprintf(command, "%s=%d,%d", IRIDIUM_9604_NETWORK_ASSIGNED_DATA, profile, paramTag);
+  sprintf(command, "%s=19", IRIDIUM_9604_UD_CONFIGURATION);
 
   response = iridium_calloc_char(minimumResponseAllocation);
   if (response == nullptr)
@@ -901,34 +813,145 @@ IRIDIUM_9604_error_t DevIridium9604::getNetworkAssignedIPAddress(int profile, sf
 
   if (err == IRIDIUM_9604_ERROR_SUCCESS)
   {
-    char *searchPtr = strstr(response, "+UPSND:");
+    int param = 0, cidRead = 0, protocol = 0;
+    int scanNum = 0;
+    char *searchPtr = strstr(response, "+UDCONF:");
     if (searchPtr != nullptr)
     {
-      searchPtr += strlen("+UPSND:"); //  Move searchPtr to first char
-      while (*searchPtr == ' ') searchPtr++; // skip spaces
-      scanNum = sscanf(searchPtr, "%d,%d,\"%d.%d.%d.%d\"",
-                        &profileStore, &paramTag,
-                        &paramVals[0], &paramVals[1], &paramVals[2], &paramVals[3]);
+      searchPtr += strlen("+UDCONF:");
+      while (*searchPtr == ' ')
+        searchPtr++; // skip spaces
+      scanNum = sscanf(searchPtr, "%d,%d,%d", &param, &cidRead, &protocol);
     }
-    if (scanNum != 6)
+    if ((scanNum < 2) || (param != 19))
     {
       if (_printDebug == true)
       {
-        debugPrint("getNetworkAssignedIPAddress: error: scanNum is ");
+        debugPrint("getDefaultPDPcontext: error: scanNum is ");
         debugPrintln(scanNum);
       }
-      free(command);
-      free(response);
-      return IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
+      err = IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
     }
-
-    sfe_ip_address_t tempAddress = { (uint8_t)paramVals[0], (uint8_t)paramVals[1],
-                              (uint8_t)paramVals[2], (uint8_t)paramVals[3] };
-    *address = tempAddress;
+    else
+    {
+      *cid = cidRead;
+      if ((preferredProtocol != nullptr) && (scanNum == 3))
+        *preferredProtocol = protocol;
+    }
   }
 
   free(command);
   free(response);
+  return err;
+}
 
+IRIDIUM_9604_error_t DevIridium9604::getPDPcontextState(int cid, bool *active)
+{
+  // AT+CGACT? -> one line per defined context: +CGACT: <cid>,<state>
+  IRIDIUM_9604_error_t err;
+  char *command;
+  char *response;
+
+  if (active == nullptr)
+    return IRIDIUM_9604_ERROR_INVALID;
+  *active = false;
+
+  command = iridium_calloc_char(strlen(IRIDIUM_9604_MESSAGE_PDP_CONTEXT_ACTIVATE) + 2);
+  if (command == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  sprintf(command, "%s?", IRIDIUM_9604_MESSAGE_PDP_CONTEXT_ACTIVATE);
+
+  int responseSize = 1024; // Up to 11 contexts: "+CGACT: <cid>,<state>\r\n" each
+  response = iridium_calloc_char(responseSize);
+  if (response == nullptr)
+  {
+    free(command);
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  }
+
+  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, response,
+                                IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT, responseSize);
+
+  if (err == IRIDIUM_9604_ERROR_SUCCESS)
+  {
+    char *searchPtr = response;
+    while ((searchPtr = strstr(searchPtr, "+CGACT:")) != nullptr)
+    {
+      searchPtr += strlen("+CGACT:");
+      while (*searchPtr == ' ')
+        searchPtr++; // skip spaces
+      int cidRead = -1, state = 0;
+      if ((sscanf(searchPtr, "%d,%d", &cidRead, &state) == 2) && (cidRead == cid))
+      {
+        *active = (state == 1);
+        break;
+      }
+    }
+  }
+
+  free(command);
+  free(response);
+  return err;
+}
+
+IRIDIUM_9604_error_t DevIridium9604::getPDPaddress(int cid, sfe_ip_address_t *address)
+{
+  // AT+CGPADDR=<cid> -> +CGPADDR: <cid>,"<PDP_addr_1>"[,"<PDP_addr_2>"]
+  // For an IPv4v6 context, PDP_addr_1 is the IPv4 address. The address is empty if the context is not active
+  IRIDIUM_9604_error_t err;
+  char *command;
+  char *response;
+
+  if (address == nullptr)
+    return IRIDIUM_9604_ERROR_INVALID;
+  sfe_ip_address_t emptyAddress = {0, 0, 0, 0};
+  *address = emptyAddress;
+
+  command = iridium_calloc_char(strlen(IRIDIUM_9604_MESSAGE_PDP_ADDRESS) + 8);
+  if (command == nullptr)
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  sprintf(command, "%s=%d", IRIDIUM_9604_MESSAGE_PDP_ADDRESS, cid);
+
+  response = iridium_calloc_char(minimumResponseAllocation);
+  if (response == nullptr)
+  {
+    free(command);
+    return IRIDIUM_9604_ERROR_OUT_OF_MEMORY;
+  }
+
+  err = sendCommandWithResponse(command, IRIDIUM_9604_RESPONSE_OK_OR_ERROR, response,
+                                IRIDIUM_9604_STANDARD_RESPONSE_TIMEOUT);
+
+  if (err == IRIDIUM_9604_ERROR_SUCCESS)
+  {
+    int cidRead = -1;
+    int ip[4];
+    int scanNum = 0;
+    char *searchPtr = strstr(response, "+CGPADDR:");
+    if (searchPtr != nullptr)
+    {
+      searchPtr += strlen("+CGPADDR:");
+      while (*searchPtr == ' ')
+        searchPtr++; // skip spaces
+      scanNum = sscanf(searchPtr, "%d,\"%d.%d.%d.%d\"", &cidRead, &ip[0], &ip[1], &ip[2], &ip[3]);
+    }
+    if ((scanNum < 1) || (cidRead != cid))
+    {
+      if (_printDebug == true)
+      {
+        debugPrint("getPDPaddress: error: scanNum is ");
+        debugPrintln(scanNum);
+      }
+      err = IRIDIUM_9604_ERROR_UNEXPECTED_RESPONSE;
+    }
+    else if (scanNum == 5) // An IPv4 address. (Otherwise: no address, or IPv6 only - leave 0.0.0.0)
+    {
+      sfe_ip_address_t tempAddress = {(uint8_t)ip[0], (uint8_t)ip[1], (uint8_t)ip[2], (uint8_t)ip[3]};
+      *address = tempAddress;
+    }
+  }
+
+  free(command);
+  free(response);
   return err;
 }

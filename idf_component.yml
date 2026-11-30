@@ -35,7 +35,7 @@ examples:
   - path: idf_examples/Example4_RegisterOperator
   - path: idf_examples/Example5_ReceiveSMS
   - path: idf_examples/Example6_SendSMS
-  - path: idf_examples/Example7_ConfigurePacketSwitchedData
+  - path: idf_examples/Example7_CheckPDPContext
   - path: idf_examples/Example8_Ping
   - path: idf_examples/Example9_ThingSpeak
   - path: idf_examples/Example10_SocketPingPong
@@ -49,6 +49,7 @@ examples:
   - path: idf_examples/Example15_GNSS_NTRIP_Caster_With_Callbacks
   - path: idf_examples/Example16_GNSS_NTRIP_Caster__Polling
   - path: idf_examples/Example17_ThingSpeak_MQTT
+  - path: idf_examples/Example18_PassThru
   - path: idf_examples/NMEA_Example1_Callback_RMC
   - path: idf_examples/NMEA_Example2_Callback_RMC_and_GLL
   - path: idf_examples/NMEA_Example3_Callback_GSV

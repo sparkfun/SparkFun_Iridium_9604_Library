@@ -1,0 +1,5 @@
+# 1000Hz FreeRTOS tick: lets the library's short delays (1ms) be true sleeps. Recommended
+CONFIG_FREERTOS_HZ=1000
+# Pass the CR from the terminal through to the example unchanged (the default converts it into an LF). The module
+# only executes an AT command when it receives a CR
+CONFIG_LIBC_STDIN_LINE_ENDING_LF=y

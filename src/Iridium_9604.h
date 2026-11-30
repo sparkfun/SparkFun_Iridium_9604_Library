@@ -304,14 +304,6 @@ public:
    */
   void setSIMstateReportCallback(void (*simStateRequestCallback)(IRIDIUM_9604_sim_states_t state));
   /**
-   * @brief Set the callback for the packet switched data action URC (+UUPSDA). See performPDPaction().
-   *
-   * @note This command is not documented in the Iridium 9604 AT commands manual. It is retained from the SARA-R5 library.
-   *
-   * @param psdActionRequestCallback The callback: result (0 = success), IP address.
-   */
-  void setPSDActionCallback(void (*psdActionRequestCallback)(int result, sfe_ip_address_t ip));
-  /**
    * @brief Set the callback for the ping result URC (+UUPING). See ping().
    *
    * @param pingRequestCallback The callback: retry number, ping size, remote host name, remote IP address, time to live, round trip time (ms).
@@ -1536,62 +1528,30 @@ public:
    */
   IRIDIUM_9604_error_t setSecurityManager(IRIDIUM_9604_sec_manager_opcode_t opcode, IRIDIUM_9604_sec_manager_parameter_t parameter, sfe_string_t name, sfe_string_t data);
 
-  // Packet Switched Data
-  // Configure the PDP using +UPSD. See IRIDIUM_9604_pdp_configuration_parameter_t for the list of parameters: protocol, APN, username, DNS, etc.
+  // PDP (Packet Data Protocol) contexts - the cellular data connection
+  // The Iridium 9604 does not support the SARA-R5's u-blox data profiles (AT+UPSD, AT+UPSDA and AT+UPSND), so the
+  // SARA-R5 library's setPDPconfiguration(), performPDPaction(), getNetworkAssignedIPAddress() and setPSDActionCallback()
+  // have been removed. The 9604's internal TCP/IP stack (sockets, ping, DNS, HTTP, MQTT) uses a single PDP context: the one
+  // set by AT+UDCONF=19 (factory value: cid 1, the default EPS bearer, which the network activates during the LTE attach).
+  // Use getDefaultPDPcontext(), getPDPcontextState(), activatePDPcontext() and getPDPaddress() instead.
   /**
-   * @brief Set an integer parameter in a packet switched data profile (AT+UPSD).
+   * @brief Read the PDP context used by the internal TCP/IP stack (AT+UDCONF=19).
    *
-   * @note This command is not documented in the Iridium 9604 AT commands manual. It is retained from the SARA-R5 library.
+   * The factory value is cid 1: the default EPS bearer, activated during the LTE attach.
    *
-   * @param profile The profile number.
-   * @param parameter The parameter.
-   * @param value The value.
+   * @param cid Returns the PDP context identifier.
+   * @param preferredProtocol Optional: returns the preferred protocol type (0 = IPv4, 1 = IPv6) used when the context is IPv4v6.
    * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
    */
-  IRIDIUM_9604_error_t setPDPconfiguration(int profile, IRIDIUM_9604_pdp_configuration_parameter_t parameter, int value);                         // Set parameters in the chosen PSD profile
+  IRIDIUM_9604_error_t getDefaultPDPcontext(int *cid, int *preferredProtocol = nullptr);
   /**
-   * @brief Set the protocol type in a packet switched data profile (AT+UPSD).
+   * @brief Read whether a PDP context is active (AT+CGACT?).
    *
-   * @note This command is not documented in the Iridium 9604 AT commands manual. It is retained from the SARA-R5 library.
-   *
-   * @param profile The profile number.
-   * @param parameter The parameter.
-   * @param value The value.
+   * @param cid The PDP context identifier.
+   * @param active Returns true if the context is active. False if it is not active, or not defined.
    * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
    */
-  IRIDIUM_9604_error_t setPDPconfiguration(int profile, IRIDIUM_9604_pdp_configuration_parameter_t parameter, IRIDIUM_9604_pdp_protocol_type_t value); // Set parameters in the chosen PSD profile
-  /**
-   * @brief Set a string parameter in a packet switched data profile (AT+UPSD).
-   *
-   * @note This command is not documented in the Iridium 9604 AT commands manual. It is retained from the SARA-R5 library.
-   *
-   * @param profile The profile number.
-   * @param parameter The parameter.
-   * @param value The value.
-   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
-   */
-  IRIDIUM_9604_error_t setPDPconfiguration(int profile, IRIDIUM_9604_pdp_configuration_parameter_t parameter, sfe_string_t value);                      // Set parameters in the chosen PSD profile
-  /**
-   * @brief Set an IP address parameter in a packet switched data profile (AT+UPSD).
-   *
-   * @note This command is not documented in the Iridium 9604 AT commands manual. It is retained from the SARA-R5 library.
-   *
-   * @param profile The profile number.
-   * @param parameter The parameter.
-   * @param value The value.
-   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
-   */
-  IRIDIUM_9604_error_t setPDPconfiguration(int profile, IRIDIUM_9604_pdp_configuration_parameter_t parameter, sfe_ip_address_t value);                   // Set parameters in the chosen PSD profile
-  /**
-   * @brief Perform an action on a packet switched data profile: reset, store, load, activate or deactivate (AT+UPSDA). The result is delivered by the +UUPSDA URC: see setPSDActionCallback().
-   *
-   * @note This command is not documented in the Iridium 9604 AT commands manual. It is retained from the SARA-R5 library.
-   *
-   * @param profile The profile number.
-   * @param action The action.
-   * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
-   */
-  IRIDIUM_9604_error_t performPDPaction(int profile, IRIDIUM_9604_pdp_actions_t action);  // Performs the requested action for the specified PSD profile: reset, store, load, activate, deactivate
+  IRIDIUM_9604_error_t getPDPcontextState(int cid, bool *active);
   /**
    * @brief Activate or deactivate a PDP context (AT+CGACT).
    *
@@ -1601,13 +1561,16 @@ public:
    */
   IRIDIUM_9604_error_t activatePDPcontext(bool status, int cid = -1);                // Activates or deactivates the specified PDP context. Default to all (cid = -1)
   /**
-   * @brief Read the dynamic IP address assigned during PDP context activation (AT+UPSND).
+   * @brief Read the IP address of a PDP context (AT+CGPADDR=<cid>).
    *
-   * @param profile The profile number.
-   * @param address Returns the IP address.
+   * Replaces the SARA-R5 library's getNetworkAssignedIPAddress() (AT+UPSND), which the Iridium 9604 does not support.
+   * Only an IPv4 address is returned. (For an IPv4v6 context, the IPv4 address is the first one.)
+   *
+   * @param cid The PDP context identifier. Use getDefaultPDPcontext() to find the context used by the internal TCP/IP stack.
+   * @param address Returns the IP address. 0.0.0.0 if the context has no IPv4 address.
    * @return IRIDIUM_9604_SUCCESS on success, or an IRIDIUM_9604_error_t error code.
    */
-  IRIDIUM_9604_error_t getNetworkAssignedIPAddress(int profile, sfe_ip_address_t *address); // Get the dynamic IP address assigned during PDP context activation
+  IRIDIUM_9604_error_t getPDPaddress(int cid, sfe_ip_address_t *address);
 
   // GNSS
   // The gnss_system_t and gnss_aiding_mode_t enums are now global (IRIDIUM_9604_gnss_system_t and

@@ -4,20 +4,27 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Configure Packet Switched Data
+ * Check the PDP context
  * By: Paul Clark
  * SparkFun Electronics
  * Original version: November 18th 2020
  *
- * This example demonstrates how to configure Packet Switched Data on the Iridium 9604.
+ * This example demonstrates how to check the PDP (Packet Data Protocol) context - the cellular data connection - on the
+ * Iridium 9604.
  *
  * The earlier examples let you configure the network profile and select an operator.
- * The default operator - defined in your SIM - will be allocated to "Context ID 1".
- * This example defines a Packet Switched Data Profile ID, based on the selected Context ID, and then activates it.
- * The profile parameters are also saved to NVM so they can be used by the next examples.
- * The only complicated bit is that - strictly - we need to disconnect from the network first in order to find out what
- * the defined IP type is for the chosen Context ID - as opposed to what is granted by the network. However, we'll
- * take a guess that it is the default (IPv4v6). You can change this if required by editing the call to setPDPconfiguration.
+ * The default APN - defined in your SIM - is allocated to "Context ID 1".
+ *
+ * The SARA-R5 version of this example configured a u-blox data profile (AT+UPSD), mapped it to the chosen Context ID,
+ * activated it (AT+UPSDA) and saved it to NVM for the later examples. The Iridium 9604 does not support those data
+ * profiles: AT+UPSD, AT+UPSDA and AT+UPSND return errors. Instead, the 9604's internal TCP/IP stack (sockets, ping,
+ * DNS, HTTP, MQTT) uses the PDP context set by AT+UDCONF=19 - factory value: cid 1, the default EPS bearer - which the
+ * network activates during the LTE attach. This example:
+ *   lists the defined PDP contexts (APN and IP address);
+ *   reads the context used by the internal TCP/IP stack (AT+UDCONF=19);
+ *   checks that context is active (AT+CGACT?) - and activates it (AT+CGACT=1,<cid>) if it is not;
+ *   prints its IP address (AT+CGPADDR).
+ * The later examples do the same check, so there is nothing to save.
  *
  * Feel like supporting open source hardware?
  * Buy a board from SparkFun!
@@ -54,26 +61,6 @@ SFE_IRIDIUM_9604 myModule;
 // the pin name is G2 which is connected to pin AD34.
 // Change the pin number if required.
 //SFE_IRIDIUM_9604 myModule(34);
-
-// processPSDAction is provided to the Iridium 9604 library via a 
-// callback setter -- setPSDActionCallback. (See setup())
-void processPSDAction(int result, IPAddress ip)
-{
-  Serial.println();
-  Serial.print(F("PSD Action:  result: "));
-  Serial.print(String(result));
-  if (result == 0)
-    Serial.print(F(" (success)"));
-  Serial.print(F("  IP Address: \""));
-  Serial.print(String(ip[0]));
-  Serial.print(F("."));
-  Serial.print(String(ip[1]));
-  Serial.print(F("."));
-  Serial.print(String(ip[2]));
-  Serial.print(F("."));
-  Serial.print(String(ip[3]));
-  Serial.println(F("\""));
-}
 
 void setup()
 {
@@ -137,10 +124,7 @@ void setup()
       ; // Do nothing more
   }
 
-  int minCID = IRIDIUM_9604_NUM_PDP_CONTEXT_IDENTIFIERS; // Keep a record of the highest and lowest CIDs
-  int maxCID = 0;
-
-  Serial.println(F("The available Context IDs are:"));
+  Serial.println(F("The defined Context IDs are:"));
   Serial.println(F("Context ID:\tAPN Name:\tIP Address:"));
   for (int cid = 0; cid < IRIDIUM_9604_NUM_PDP_CONTEXT_IDENTIFIERS; cid++)
   {
@@ -155,94 +139,54 @@ void setup()
       Serial.print(F("\t"));
       Serial.println(ip);
     }
-    if (cid < minCID)
-      minCID = cid; // Record the lowest CID
-    if (cid > maxCID)
-      maxCID = cid; // Record the highest CID
   }
   Serial.println();
 
-  Serial.println(F("Which Context ID do you want to use for your Packet Switched Data connection?"));
-  Serial.println(F("Please enter the number (followed by LF / Newline): "));
-  
-  char c = 0;
-  bool selected = false;
-  int selection = 0;
-  while (!selected)
+  // Read the PDP context used by the internal TCP/IP stack (AT+UDCONF=19). The factory value is 1.
+  // (It can be changed with AT+UDCONF=19,<cid>,<preferred_protocol_type> - then reboot the module)
+  int pdpCid = 1;
+  int preferredProtocol = 0;
+  if (myModule.getDefaultPDPcontext(&pdpCid, &preferredProtocol) == IRIDIUM_9604_SUCCESS)
   {
-    while (!Serial.available()) ; // Wait for a character to arrive
-    c = Serial.read(); // Read it
-    if (c == '\n') // Is it a LF?
+    Serial.print(F("The internal TCP/IP stack uses Context ID "));
+    Serial.print(pdpCid);
+    Serial.println(preferredProtocol == 0 ? F(" (preferred protocol: IPv4)") : F(" (preferred protocol: IPv6)"));
+  }
+  else
+    Serial.println(F("Warning: getDefaultPDPcontext failed. Assuming Context ID 1"));
+
+  // Check the context is active (AT+CGACT?). The network activates the default EPS bearer during the LTE attach
+  bool pdpActive = false;
+  if (myModule.getPDPcontextState(pdpCid, &pdpActive) != IRIDIUM_9604_SUCCESS)
+    Serial.println(F("Warning: getPDPcontextState failed"));
+  if (pdpActive)
+    Serial.println(F("The context is active"));
+  else
+  {
+    Serial.println(F("The context is not active. Activating it..."));
+    if (myModule.activatePDPcontext(true, pdpCid) != IRIDIUM_9604_SUCCESS)
     {
-      if ((selection >= minCID) && (selection <= maxCID))
-      {
-        selected = true;
-        Serial.println("Using CID: " + String(selection));
-      }
-      else
-      {
-        Serial.println(F("Invalid CID. Please try again:"));
-        selection = 0;
-      }
-    }
-    else
-    {
-      selection *= 10; // Multiply selection by 10
-      selection += c - '0'; // Add the new digit to selection      
+      Serial.println(F("activatePDPcontext failed! Freezing..."));
+      while (1)
+        ; // Do nothing more
     }
   }
 
-  // Deactivate the profile
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_DEACTIVATE) != IRIDIUM_9604_SUCCESS)
+  // Print the IP address of the context (AT+CGPADDR)
+  IPAddress myAddress(0, 0, 0, 0);
+  if (myModule.getPDPaddress(pdpCid, &myAddress) == IRIDIUM_9604_SUCCESS)
   {
-    Serial.println(F("Warning: performPDPaction (deactivate profile) failed. Probably because no profile was active."));
+    Serial.print(F("My IP Address is: "));
+    Serial.println(myAddress);
   }
+  else
+    Serial.println(F("getPDPaddress failed!"));
 
-  // Map PSD profile 0 to the selected CID
-  if (myModule.setPDPconfiguration(0, IRIDIUM_9604_PSD_CONFIG_PARAM_MAP_TO_CID, selection) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.println(F("setPDPconfiguration (map to CID) failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
-  }
-
-  // Set the protocol type - this needs to match the defined IP type for the CID (as opposed to what was granted by the network)
-  if (myModule.setPDPconfiguration(0, IRIDIUM_9604_PSD_CONFIG_PARAM_PROTOCOL, IRIDIUM_9604_PSD_PROTOCOL_IPV4V6_V4_PREF) != IRIDIUM_9604_SUCCESS)
-  // You _may_ need to change the protocol type: ----------------------------------------^
-  {
-    Serial.println(F("setPDPconfiguration (set protocol type) failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
-  }
-
-  // Set a callback to process the results of the PSD Action
-  myModule.setPSDActionCallback(&processPSDAction);
-
-  // Activate the profile
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_ACTIVATE) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.println(F("performPDPaction (activate profile) failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
-  }
-
-  for (int i = 0; i < 100; i++) // Wait for up to a second for the PSD Action URC to arrive
-  {
-    myModule.poll(); // Keep processing data from the Iridium 9604 so we can process the PSD Action
-    delay(10);
-  }
-
-  // Save the profile to NVM - so we can load it again in the later examples
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_STORE) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.println(F("performPDPaction (save to NVM) failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
-  }
-
+  Serial.println();
+  Serial.println(F("All set. Go to the next example!"));
 }
 
 void loop()
 {
-  myModule.poll(); // Keep processing data from the Iridium 9604 so we can process URCs from the PSD Action
+  // Nothing to do here
 }

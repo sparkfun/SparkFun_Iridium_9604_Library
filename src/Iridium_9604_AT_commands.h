@@ -65,11 +65,9 @@ const char IRIDIUM_9604_FLOW_CONTROL[] = "&K";   ///< Flow control
 const char IRIDIUM_9604_COMMAND_BAUD[] = "+IPR"; ///< Baud rate
 // ### Packet switched data services
 const char IRIDIUM_9604_MESSAGE_PDP_DEF[] = "+CGDCONT";            ///< Packet switched Data Profile context definition
-const char IRIDIUM_9604_MESSAGE_PDP_CONFIG[] = "+UPSD";            ///< Packet switched Data Profile configuration [Not documented for the 9604]
-const char IRIDIUM_9604_MESSAGE_PDP_ACTION[] = "+UPSDA";           ///< Perform the action for the specified PSD profile [Not documented for the 9604]
 const char IRIDIUM_9604_MESSAGE_PDP_CONTEXT_ACTIVATE[] = "+CGACT"; ///< Activates or deactivates the specified PDP context
+const char IRIDIUM_9604_MESSAGE_PDP_ADDRESS[] = "+CGPADDR";         ///< Show the PDP address(es) of the specified PDP context
 const char IRIDIUM_9604_MESSAGE_ENTER_PPP[] = "D"; ///< The ATD (dial) command - used to enter PPP mode.
-const char IRIDIUM_9604_NETWORK_ASSIGNED_DATA[] = "+UPSND"; ///< Packet switched network-assigned data
 // ### GPIO
 const char IRIDIUM_9604_COMMAND_GPIO[] = "+UGPIOC"; ///< GPIO Configuration
 // ### IP
@@ -149,7 +147,6 @@ const char IRIDIUM_9604_LISTEN_SOCKET_URC[] = "+UUSOLI:"; ///< The +UUSOLI: URC.
 const char IRIDIUM_9604_CLOSE_SOCKET_URC[] = "+UUSOCL:"; ///< The +UUSOCL: URC.
 const char IRIDIUM_9604_GNSS_REQUEST_LOCATION_URC[] = "+UULOC:"; ///< [Not documented for the 9604]
 const char IRIDIUM_9604_SIM_STATE_URC[] = "+UUSIMSTAT:"; ///< The +UUSIMSTAT: URC.
-const char IRIDIUM_9604_MESSAGE_PDP_ACTION_URC[] = "+UUPSDA:"; ///< [Not documented for the 9604]
 const char IRIDIUM_9604_HTTP_COMMAND_URC[] = "+UUHTTPCR:"; ///< The +UUHTTPCR: URC.
 const char IRIDIUM_9604_MQTT_COMMAND_URC[] = "+UUMQTTC:"; ///< The +UUMQTTC: URC.
 const char IRIDIUM_9604_PING_COMMAND_URC[] = "+UUPING:"; ///< The +UUPING: URC.

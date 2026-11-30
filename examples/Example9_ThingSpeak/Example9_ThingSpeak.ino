@@ -164,26 +164,23 @@ void setup()
       ; // Do nothing more
   }
 
-  // Deactivate the PSD profile - in case one is already active
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_DEACTIVATE) != IRIDIUM_9604_SUCCESS)
+  // The Iridium 9604 does not support the SARA-R5's AT+UPSD / AT+UPSDA data profiles. Its internal TCP/IP stack uses
+  // the PDP (Packet Data Protocol) context set by AT+UDCONF=19 (cid 1 - the default EPS bearer), which the network
+  // activates during the LTE attach. Check that PDP context is active - and activate it if it is not
+  int pdpCid = 1;
+  if (myModule.getDefaultPDPcontext(&pdpCid) != IRIDIUM_9604_SUCCESS)
+    Serial.println(F("Warning: getDefaultPDPcontext failed. Assuming PDP context 1"));
+  bool pdpActive = false;
+  if ((myModule.getPDPcontextState(pdpCid, &pdpActive) != IRIDIUM_9604_SUCCESS) || !pdpActive)
   {
-    Serial.println(F("Warning: performPDPaction (deactivate profile) failed. Probably because no profile was active."));
-  }
-
-  // Load the PSD profile from NVM - these were saved by a previous example
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_LOAD) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.println(F("performPDPaction (load from NVM) failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
-  }
-
-  // Activate the PSD profile
-  if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_ACTIVATE) != IRIDIUM_9604_SUCCESS)
-  {
-    Serial.println(F("performPDPaction (activate profile) failed! Freezing..."));
-    while (1)
-      ; // Do nothing more
+    Serial.print(F("Activating PDP context "));
+    Serial.println(pdpCid);
+    if (myModule.activatePDPcontext(true, pdpCid) != IRIDIUM_9604_SUCCESS)
+    {
+      Serial.println(F("activatePDPcontext failed! Freezing..."));
+      while (1)
+        ; // Do nothing more
+    }
   }
 
   // Reset HTTP profile 0

@@ -134,7 +134,8 @@ All of the AT commands used by the SARA-R5 library were checked against the Irid
 * The 9604 SBD commands use HEX-encoded data (+SBDW, +SBDR). The library encodes and decodes it for you. The +SBDIX, +SBDDET and +AREG error codes can be converted to text with `getSBDErrorString()`.
 * The GNSS is a u-blox M10. The NMEA URC is `+UUGNMEA: "$...*hh"`. The GNSS system enum includes BeiDou B1C and QZSS L1S; the aiding mode enum includes PointPerfect.
 * +UGRMC is deprecated on the 9604: `gpsEnableRmc()` and `gpsGetRmc()` have been replaced by the NMEA methods above.
-* Not documented for the 9604, but kept (marked in `Iridium_9604_AT_commands.h`): +UPSD, +UPSDA and +UUPSDA (packet switched data profiles), +ULOC, +UULOC and +ULOCCELL (CellLocate). +USECPRF and +USECMNG are referenced by the manual, but have no section of their own.
+* The 9604 does not support the SARA-R5's u-blox data profiles: +UPSD, +UPSDA and +UPSND return errors. `setPDPconfiguration()`, `performPDPaction()`, `getNetworkAssignedIPAddress()` and `setPSDActionCallback()` have been removed. The internal TCP/IP stack (sockets, ping, DNS, HTTP, MQTT) uses the PDP (Packet Data Protocol) context set by AT+UDCONF=19 (cid 1 - the default EPS bearer - activated during the LTE attach). Use `getDefaultPDPcontext()` (AT+UDCONF=19), `getPDPcontextState()` (AT+CGACT?), `activatePDPcontext()` (AT+CGACT) and `getPDPaddress()` (AT+CGPADDR) instead.
+* Not documented for the 9604, but kept (marked in `Iridium_9604_AT_commands.h`): +ULOC, +UULOC and +ULOCCELL (CellLocate). +USECPRF and +USECMNG are referenced by the manual, but have no section of their own.
 * The +UGPIOC modes, +UMNOPROF profiles and supported baud rates (now including 460800 and 921600) have been updated to match the 9604 manual.
 
 ## Documentation

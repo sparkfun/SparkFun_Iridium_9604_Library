@@ -300,7 +300,6 @@ typedef enum
   //IRIDIUM_9604_SIM_CSD_CALL_ACTIVE // Not reported by Iridium 9604
 } IRIDIUM_9604_sim_states_t;
 
-#define IRIDIUM_9604_NUM_PSD_PROFILES 6             ///< Number of supported PSD profiles
 #define IRIDIUM_9604_NUM_PDP_CONTEXT_IDENTIFIERS 11 ///< Number of supported PDP context identifiers
 #define IRIDIUM_9604_NUM_HTTP_PROFILES 4            ///< Number of supported HTTP profiles
 
@@ -416,41 +415,6 @@ typedef enum
   IRIDIUM_9604_FTP_COMMAND_GET_FOTA_FILE = 100
 } IRIDIUM_9604_ftp_command_opcode_t;
 
-/** @brief The +UPSD packet switched data profile parameters. */
-typedef enum
-{
-  IRIDIUM_9604_PSD_CONFIG_PARAM_PROTOCOL = 0,
-  IRIDIUM_9604_PSD_CONFIG_PARAM_APN,
-  //IRIDIUM_9604_PSD_CONFIG_PARAM_USERNAME, // Not allowed on Iridium 9604
-  //IRIDIUM_9604_PSD_CONFIG_PARAM_PASSWORD, // Not allowed on Iridium 9604
-  IRIDIUM_9604_PSD_CONFIG_PARAM_DNS1 = 4,
-  IRIDIUM_9604_PSD_CONFIG_PARAM_DNS2,
-  //IRIDIUM_9604_PSD_CONFIG_PARAM_AUTHENTICATION, // Not allowed on Iridium 9604
-  //IRIDIUM_9604_PSD_CONFIG_PARAM_IP_ADDRESS, // Not allowed on Iridium 9604
-  //IRIDIUM_9604_PSD_CONFIG_PARAM_DATA_COMPRESSION, // Not allowed on Iridium 9604
-  //IRIDIUM_9604_PSD_CONFIG_PARAM_HEADER_COMPRESSION, // Not allowed on Iridium 9604
-  IRIDIUM_9604_PSD_CONFIG_PARAM_MAP_TO_CID = 100
-} IRIDIUM_9604_pdp_configuration_parameter_t;
-
-/** @brief The +UPSD protocol types. */
-typedef enum
-{
-  IRIDIUM_9604_PSD_PROTOCOL_IPV4 = 0,
-  IRIDIUM_9604_PSD_PROTOCOL_IPV6,
-  IRIDIUM_9604_PSD_PROTOCOL_IPV4V6_V4_PREF,
-  IRIDIUM_9604_PSD_PROTOCOL_IPV4V6_V6_PREF
-} IRIDIUM_9604_pdp_protocol_type_t;
-
-/** @brief The +UPSDA packet switched data profile actions. */
-typedef enum
-{
-  IRIDIUM_9604_PSD_ACTION_RESET = 0,
-  IRIDIUM_9604_PSD_ACTION_STORE,
-  IRIDIUM_9604_PSD_ACTION_LOAD,
-  IRIDIUM_9604_PSD_ACTION_ACTIVATE,
-  IRIDIUM_9604_PSD_ACTION_DEACTIVATE
-} IRIDIUM_9604_pdp_actions_t;
-
 /** @brief The +USECPRF security profile parameters. */
 typedef enum
 {
@@ -522,7 +486,6 @@ typedef enum
   //MINIMUM_FUNCTIONALITY = 19, // Not supported on Iridium 9604
   //DEEP_LOW_POWER_STATE = 127 // Not supported on Iridium 9604
 } IRIDIUM_9604_functionality_t;
-
 
 // ===========================================================================================
 // Radio Access Technology (+URAT)

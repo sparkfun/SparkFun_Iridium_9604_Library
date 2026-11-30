@@ -213,17 +213,36 @@ extern "C" void app_main(void)
     beginModule(myModule);
     selectRAT(myModule, IRIDIUM_9604_RAT_SATELLITE);
 
-    printf("PassThru started. Type your AT commands...\n");
-    printf("(Set the monitor to send CR line endings: idf.py monitor --eol CR, or Ctrl-T Ctrl-Y to toggle local echo)\n");
+    // begin() turns the module's command echo off (ATE0). Turn it back on, so you can see what you type: the monitor
+    // does not echo your typing itself. (Type ATE0 to turn the echo off again)
+    if (myModule.enableEcho(true) != IRIDIUM_9604_SUCCESS)
+        printf("Unable to enable the command echo (ATE1). You will not see what you type\n");
 
-    // Pass characters between the console and the module UART directly - bypassing the library
+    printf("PassThru started. Type your AT commands, each followed by Enter...\n");
+
+    // Pass characters between the console and the module UART directly - bypassing the library.
+    // The module only executes a command when it receives a CR. sdkconfig.defaults sets
+    // CONFIG_LIBC_STDIN_LINE_ENDING_LF, so the console passes the CR from the terminal through unchanged. (The ESP-IDF
+    // default - CONFIG_LIBC_STDIN_LINE_ENDING_CR - converts it into an LF.) To work with either setting, and with
+    // terminals which send CR, LF or CR LF: send an LF as a CR, unless it follows a CR - one Enter sends one CR
+    char lastSent = 0;
     while (true)
     {
         int c;
         while ((c = consoleRead()) >= 0)
         {
             char ch = (char)c;
+            if (ch == '\n')
+            {
+                if (lastSent == '\r')
+                {
+                    lastSent = 0; // The LF of CR LF: skip it
+                    continue;
+                }
+                ch = '\r';
+            }
             uart_write_bytes(moduleUart, &ch, 1);
+            lastSent = ch;
         }
 
         uint8_t buf[64];

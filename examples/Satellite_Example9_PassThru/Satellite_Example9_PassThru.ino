@@ -110,6 +110,11 @@ void setup()
       ; // Do nothing more
   }
 
+  // begin() turns the module's command echo off (ATE0). Turn it back on, so you can see what you type: the Serial
+  // Monitor does not echo your typing itself. (Type ATE0 to turn the echo off again)
+  if (myModule.enableEcho(true) != IRIDIUM_9604_SUCCESS)
+    Serial.println(F("Unable to enable the command echo (ATE1). You will not see what you type"));
+
   Serial.println(F("PassThru started. Type your AT commands..."));
 }
 

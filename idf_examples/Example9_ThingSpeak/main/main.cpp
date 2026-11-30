@@ -245,17 +245,19 @@ extern "C" void app_main(void)
     else
         freeze("The Iridium 9604 is not yet connected to an operator. Please use the previous examples to connect. Or wait and retry. Freezing...");
 
-    // Deactivate the profile - in case one is already active
-    if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_DEACTIVATE) != IRIDIUM_9604_SUCCESS)
-        printf("Warning: performPDPaction (deactivate profile) failed. Probably because no profile was active.\n");
-
-    // Load the profile from NVM - these were saved by a previous example
-    if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_LOAD) != IRIDIUM_9604_SUCCESS)
-        freeze("performPDPaction (load from NVM) failed! Freezing...");
-
-    // Activate the profile
-    if (myModule.performPDPaction(0, IRIDIUM_9604_PSD_ACTION_ACTIVATE) != IRIDIUM_9604_SUCCESS)
-        freeze("performPDPaction (activate profile) failed! Freezing...");
+    // The Iridium 9604 does not support the SARA-R5's AT+UPSD / AT+UPSDA data profiles. Its internal TCP/IP stack uses
+    // the PDP (Packet Data Protocol) context set by AT+UDCONF=19 (cid 1 - the default EPS bearer), which the network
+    // activates during the LTE attach. Check that PDP context is active - and activate it if it is not
+    int pdpCid = 1;
+    if (myModule.getDefaultPDPcontext(&pdpCid) != IRIDIUM_9604_SUCCESS)
+        printf("Warning: getDefaultPDPcontext failed. Assuming PDP context 1\n");
+    bool pdpActive = false;
+    if ((myModule.getPDPcontextState(pdpCid, &pdpActive) != IRIDIUM_9604_SUCCESS) || !pdpActive)
+    {
+        printf("Activating PDP context %d\n", pdpCid);
+        if (myModule.activatePDPcontext(true, pdpCid) != IRIDIUM_9604_SUCCESS)
+            freeze("activatePDPcontext failed! Freezing...");
+    }
 
     // Reset HTTP profile 0
     myModule.resetHTTPprofile(0);
