@@ -803,7 +803,7 @@ static void pushAssistNowData(const uint8_t *data, size_t dataLen, uint8_t y, ui
 }
 
 // Poll UBX-NAV-ORB and print, for each GNSS, how many satellites have usable ephemeris and almanac data - and how many
-// of those came from AssistNow (external aiding)
+// of those came from AssistNow (external aiding) - and how many have usable AssistNow Offline / Predictive Orbits data
 static void printOrbitDatabase(void)
 {
     static uint8_t navOrb[1024];
@@ -816,7 +816,7 @@ static void printOrbitDatabase(void)
     const uint8_t *payload = &navOrb[6];
     uint8_t numSv = payload[5];
     const char *gnssNames[] = {"GPS", "SBAS", "Galileo", "BeiDou", "IMES", "QZSS", "GLONASS", "NavIC"};
-    unsigned eph[8] = {0}, ephAided[8] = {0}, alm[8] = {0}, almAided[8] = {0};
+    unsigned eph[8] = {0}, ephAided[8] = {0}, alm[8] = {0}, almAided[8] = {0}, predicted[8] = {0};
     for (uint8_t i = 0; (i < numSv) && ((size_t)(8 + (i * 6) + 6) <= (len - 8)); i++)
     {
         const uint8_t *sv = &payload[8 + (i * 6)];
@@ -837,14 +837,18 @@ static void printOrbitDatabase(void)
             if (almSource == 2)
                 almAided[gnssId]++;
         }
+        uint8_t orbUsability = sv[5] & 0x1F, orbType = sv[5] >> 5; // Type: 1 = AssistNow Offline (Predictive Orbits), 2 = Autonomous
+        if ((orbType == 1) && (orbUsability > 0) && (orbUsability < 31))
+            predicted[gnssId]++;
     }
     printf("Orbit database (UBX-NAV-ORB): satellites with usable data (from AssistNow)\n");
     bool none = true;
     for (int g = 0; g < 8; g++)
     {
-        if ((eph[g] > 0) || (alm[g] > 0))
+        if ((eph[g] > 0) || (alm[g] > 0) || (predicted[g] > 0))
         {
-            printf("  %-8s ephemeris: %2u (%2u)  almanac: %2u (%2u)\n", gnssNames[g], eph[g], ephAided[g], alm[g], almAided[g]);
+            printf("  %-8s ephemeris: %2u (%2u)  almanac: %2u (%2u)  predicted orbits: %2u\n", gnssNames[g], eph[g], ephAided[g],
+                   alm[g], almAided[g], predicted[g]);
             none = false;
         }
     }
@@ -911,12 +915,30 @@ extern "C" void app_main(void)
     {
         // Get the time from an NTP server and use it to set the module clock (UTC). The GNSS needs the time to use the
         // Predictive Orbits data - and only today's UBX-MGA-ANO messages are sent to it
+        // NTP uses UDP: a request or its reply can be lost. So try up to three times
         uint8_t y, mo, d, h, min, s;
-        if (!getNTPTime(&y, &mo, &d, &h, &min, &s))
-            freeze("getNTPTime failed! Freezing...");
-        if (myModule.setClock(y, mo, d, h, min, s, 0) != IRIDIUM_9604_SUCCESS)
-            freeze("setClock failed! Freezing...");
-        printf("The UTC time is: %s\n", myModule.clock().c_str());
+        bool gotTime = false;
+        for (int attempt = 1; (attempt <= 3) && !gotTime; attempt++)
+        {
+            gotTime = getNTPTime(&y, &mo, &d, &h, &min, &s);
+            if (!gotTime && (attempt < 3))
+                printf("Retrying NTP...\n");
+        }
+        if (gotTime)
+        {
+            if (myModule.setClock(y, mo, d, h, min, s, 0) != IRIDIUM_9604_SUCCESS)
+                freeze("setClock failed! Freezing...");
+        }
+        else
+        {
+            // No NTP. The network may have set the module clock (NITZ). Use it if it looks valid.
+            // (The factory default is 15/01/01: a clock still in 2015 has not been set)
+            struct tm utc;
+            if ((!readClockUTC(&utc)) || (utc.tm_year < 125))
+                freeze("NTP failed and the module clock has not been set! Freezing...");
+            printf("NTP failed. Using the module clock\n");
+        }
+        printf("The module clock is: %s\n", myModule.clock().c_str());
 
         int fileSize = 0;
         if ((!download) && ((myModule.getFileSize(assistNowFile, &fileSize) != IRIDIUM_9604_SUCCESS) || (fileSize <= 0)))
