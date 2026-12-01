@@ -87,33 +87,15 @@ extern "C" void app_main(void)
 
 On ESP-IDF, text values (`sfe_string_t`) are `std::string` and IP addresses (`sfe_ip_address_t`) are `SfeIPAddress`. On Arduino they are `String` and `IPAddress`. Debug messages go to `stdout` by default: `myModule.enableDebugging()`. All of the Arduino examples have ESP-IDF versions in [idf_examples](./idf_examples).
 
+## SparkFun RockBLOCK 9604 Shield
+
+The examples in this library can be run on the ESP32-S3 processor on the SparkFun RockBLOCK 9604 Shield, but some extra code is needed to adapt the examples so they will run on the Shield hardware. This extra code is described in the Shield repository. Please consult [Iridium_9604_Library.md](https://github.com/sparkfun/SparkFun_RockBLOCK_9604_Shield/blob/main/docs/Iridium_9604_Library.md) for more details.
+
 ## PWR_ON and RESET_N
 
 The 9604 PWR_ON and RESET_N inputs are active low, with internal pull-ups. They must not be driven high by an external device (PWR_ON's absolute maximum input is 1.65 V). If they are connected to GPIO pins, pass the pins to the constructor - `SFE_IRIDIUM_9604 myModule(powerPin, resetPin);` - and the library pulls them low and releases them (makes them inputs). Use `invertPowerPin(true)` if PWR_ON is driven through an inverting FET.
 
 If the pins are not connected directly to GPIO pins, use `setPowerOnPinWriteCallback()` and `setResetPinWriteCallback()` to provide your own write functions: `void callback(bool state)`. `state` is the level the 9604 pin should see: `false` = pull it low (assert it); `true` = release it. The callbacks are used by `modulePowerOn()`, `hwReset()` (RESET_N low for 200 ms: reset / reboot) and `hwEmergencyShutdown()` (PWR_ON low for 20 s), and by `begin()` if it needs to power-cycle the module.
-
-### SparkFun RockBLOCK 9604 Shield
-
-On the Shield, PWR_ON and RESET_N are driven through a TCA9555 I2C port expander (address 0x20):
-
-| TCA9555 | Net | Function |
-| --- | --- | --- |
-| P1_1 | RB_PWR_ON_IN | High pulls the 9604 PWR_ON low (FET on the RockBLOCK) |
-| P1_2 | RB_RESET | High pulls the RockBLOCK ~MR low (FET on the Shield). The RockBLOCK TPS3808 supervisor then holds RESET_N low (plus ~300 ms) |
-| P1_6 | RB_ISO | The ~OE input of the 74CBTLV1G125 bus switches which connect the RockBLOCK serial and Network Available signals to the ESP32-S3. Your code must enable these (drive RB_ISO low) before calling `begin()` |
-
-So the callbacks invert `state`. For example (using your preferred TCA9555 library):
-
-```
-void powerOnPinWrite(bool state) { expander.digitalWrite(PIN_P1_1, !state); } // High = PWR_ON low
-void resetPinWrite(bool state) { expander.digitalWrite(PIN_P1_2, !state); }   // High = RESET_N low
-...
-SFE_IRIDIUM_9604 myModule; // No GPIO pins
-...
-myModule.setPowerOnPinWriteCallback(&powerOnPinWrite);
-myModule.setResetPinWriteCallback(&resetPinWrite);
-```
 
 ## Library structure
 
@@ -127,7 +109,7 @@ The library is based on the [SparkFun u-blox SARA-R5 Arduino Library](https://gi
 
 ## Iridium 9604 AT command notes
 
-All of the AT commands used by the SARA-R5 library were checked against the Iridium 9604 AT commands manual (v1.5 BETA). No LTE-M commands have been added.
+All of the AT commands used by the SARA-R5 library were checked against the Iridium 9604 AT commands manual (v1.5 BETA) and adapted where needed.
 
 * The 9604 supports LTE Cat M1 or satellite, one at a time: `setRAT()` (AT+URAT). The module reboots when the RAT is changed.
 * `rssi()` (AT+CSQ) is cellular only. The satellite signal quality comes from the +CIEV URC: `setIndicatorEventReporting()`, `getSatelliteSignalQuality()`, `waitForSatelliteSignalQuality()`.
