@@ -43,6 +43,8 @@ bool beginClient(int *theSocket, bool *connectionIsOpen)
   if (myModule.socketConnect(*theSocket, casterHost, casterPort) != IRIDIUM_9604_SUCCESS)
   {
     Serial.println(F("beginClient: socketConnect failed!"));
+    closeConnection(theSocket, connectionIsOpen); // Close the socket
+    return (false);
   }
   else
   {
