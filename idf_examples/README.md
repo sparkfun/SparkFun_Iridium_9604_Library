@@ -62,7 +62,9 @@ Some examples have extra settings (server names, API keys, tokens, ports etc.) i
 
 The examples print to the console with `printf`. Most wait for a key press before they start. The interactive examples read text from the console: the ESP-IDF monitor sends CR when you press Enter, which the examples accept. `using namespace SparkFun_Iridium_9604;` is used because the NMEA classes (`nmeaMessage`, `nmeaCallbackDataCommon_t`), `SfeIPAddress` etc. are inside the namespace. Text values (`sfe_string_t`) are `std::string` on ESP-IDF (`String` on Arduino): use `.c_str()` to print them with `printf`. IP addresses (`sfe_ip_address_t`) are `SfeIPAddress` on ESP-IDF (`IPAddress` on Arduino): use `.toString().c_str()` or `[0]` to `[3]`.
 
-## The original SARA-R5 examples
+## LTE-M Examples
+
+These examples are based on the original SARA-R5 examples can be used fully test the Iridium 9604 LTE-M communication methods.
 
 The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only one at a time. The cellular examples select the LTE Cat M1 radio access technology with `setRAT(IRIDIUM_9604_RAT_LTE_CAT_M1)`. (If the RAT needs to be changed, setRAT reboots the module.)
 

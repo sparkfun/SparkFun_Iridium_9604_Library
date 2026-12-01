@@ -4,7 +4,9 @@ Open these from the Arduino IDE: File \ Examples \ SparkFun Iridium 9604. The ex
 
 The ESP-IDF versions of these examples are in [idf_examples](../idf_examples).
 
-## The original SARA-R5 examples
+## LTE-M Examples
+
+These examples are based on the original SARA-R5 examples can be used fully test the Iridium 9604 LTE-M communication methods.
 
 The Iridium 9604 supports LTE Cat M1 cellular and Iridium satellite - but only one at a time. The cellular examples select the LTE Cat M1 radio access technology with `setRAT(IRIDIUM_9604_RAT_LTE_CAT_M1)`. (If the RAT needs to be changed, setRAT reboots the module.)
 
